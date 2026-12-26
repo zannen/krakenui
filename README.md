@@ -15,6 +15,8 @@ orders shown the way Kraken's charts used to show them:
 - Tick **Show open time of closed orders** to draw a dotted line from each
   closed order's dot back to when the order was opened. The choice is
   remembered in your browser.
+- Tick **Show create time of open orders** to draw a dotted line from each
+  open order's dot on the price axis back to when the order was created.
 
 Candles and your orders update live over Kraken's WebSocket API. Candles and
 order history are stored locally in SQLite, so they're never fetched twice,

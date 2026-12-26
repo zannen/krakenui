@@ -224,3 +224,44 @@ test("openLines skips orders opened in their closing candle or with no open time
   ];
   assert.deepEqual(L.openLines(orders, candles, 1), []);
 });
+
+test("createLines runs from the axis back to the create candle", () => {
+  const candles = [0, 60, 120].map((t) => ({ time: T0 + t, open: 1 }));
+  const open = order({ status: "open", closetm: null, opentm: T0 + 65, side: "sell" });
+  assert.deepEqual(L.createLines([open], candles, 1), [
+    {
+      id: "O1",
+      price: 100,
+      color: L.SELL_COLOR,
+      closeTime: null,
+      openTime: T0 + 60,
+    },
+  ]);
+});
+
+test("createLines clips, skips and handles gaps", () => {
+  const candles = [
+    { time: T0, open: 1 },
+    { time: T0 + 60 },
+    { time: T0 + 600, open: 1 },
+  ];
+  const lines = L.createLines(
+    [
+      order({ id: "old", closetm: null, opentm: T0 - 3600 }),
+      order({ id: "gap", closetm: null, opentm: T0 + 300 }),
+      order({ id: "new", closetm: null, opentm: T0 + 900 }),
+      order({ id: "none", closetm: null, opentm: null }),
+      order({ id: "market", closetm: null, price: null }),
+    ],
+    candles,
+    1,
+  );
+  assert.deepEqual(
+    lines.map((l) => [l.id, l.openTime]),
+    [
+      ["old", null],
+      ["gap", T0 + 600],
+    ],
+  );
+  assert.deepEqual(L.createLines([order({})], [], 1), []);
+});

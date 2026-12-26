@@ -1,0 +1,26 @@
+{
+  "snapshot": {
+    "channel": "ohlc", "type": "snapshot", "timestamp": "2025-12-25T22:02:30.1Z",
+    "data": [
+      {"symbol": "BTC/USD", "open": 64050.0, "high": 64200.0, "low": 64000.0, "close": 64150.0,
+       "trades": 55, "volume": 2.5, "vwap": 64100.0, "interval_begin": "2025-12-25T22:01:00.000000000Z",
+       "interval": 1, "timestamp": "2025-12-25T22:02:00.000000Z"},
+      {"symbol": "BTC/USD", "open": 64000.0, "high": 64100.0, "low": 63900.0, "close": 64050.0,
+       "trades": 40, "volume": 1.5, "vwap": 64010.0, "interval_begin": "2025-12-25T22:00:00.000000000Z",
+       "interval": 1, "timestamp": "2025-12-25T22:01:00.000000Z"},
+      {"symbol": "BTC/USD", "open": 64150.0, "high": 64160.0, "low": 64140.0, "close": 64155.0,
+       "trades": 3, "volume": 0.2, "vwap": 64150.0, "interval_begin": "2025-12-25T22:02:00.000000000Z",
+       "interval": 1, "timestamp": "2025-12-25T22:03:00.000000Z"}
+    ]
+  },
+  "updates": [
+    {"channel": "ohlc", "type": "update", "timestamp": "2025-12-25T22:02:40Z",
+     "data": [{"symbol": "BTC/USD", "open": 64150.0, "high": 64170.0, "low": 64140.0, "close": 64170.0,
+               "trades": 4, "volume": 0.3, "vwap": 64155.0, "interval_begin": "2025-12-25T22:02:00.000000000Z",
+               "interval": 1}]},
+    {"channel": "ohlc", "type": "update", "timestamp": "2025-12-25T22:03:05Z",
+     "data": [{"symbol": "BTC/USD", "open": 64170.0, "high": 64180.0, "low": 64170.0, "close": 64175.0,
+               "trades": 1, "volume": 0.1, "vwap": 64175.0, "interval_begin": "2025-12-25T22:03:00.000000000Z",
+               "interval": 1}]}
+  ]
+}

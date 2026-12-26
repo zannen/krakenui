@@ -55,3 +55,22 @@ def ok(result):
 
 def err(*errors):
     return {"error": list(errors)}
+
+
+class FakeRunner:
+    """Stands in for WSRunner: records what is sent."""
+
+    def __init__(self):
+        self.sent = []
+        self.connected = True
+
+    def send(self, obj):
+        if self.connected:
+            self.sent.append(obj)
+        return self.connected
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass

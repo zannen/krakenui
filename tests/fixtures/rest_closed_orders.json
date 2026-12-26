@@ -1,0 +1,32 @@
+{
+  "error": [],
+  "result": {
+    "closed": {
+      "OAAAAA-BBBBB-CCCCC1": {
+        "refid": null, "userref": 0, "status": "closed", "reason": null,
+        "opentm": 1766700000.12, "closetm": 1766703600.5, "starttm": 0, "expiretm": 0,
+        "descr": {"pair": "XBTUSD", "type": "buy", "ordertype": "limit", "price": "64250.1",
+                  "price2": "0", "leverage": "none", "order": "buy 0.05000000 XBTUSD @ limit 64250.1", "close": ""},
+        "vol": "0.05000000", "vol_exec": "0.05000000", "cost": "3212.4", "fee": "8.3",
+        "price": "64248.0", "stopprice": "0.00000", "limitprice": "0.00000", "misc": "", "oflags": "fciq"
+      },
+      "OAAAAA-BBBBB-CCCCC2": {
+        "refid": null, "userref": 0, "status": "canceled", "reason": "User requested",
+        "opentm": 1766690000.0, "closetm": 1766695000.0, "starttm": 0, "expiretm": 0,
+        "descr": {"pair": "XBTUSD", "type": "sell", "ordertype": "limit", "price": "70000.0",
+                  "price2": "0", "leverage": "none", "order": "sell 0.10000000 XBTUSD @ limit 70000.0", "close": ""},
+        "vol": "0.10000000", "vol_exec": "0.00000000", "cost": "0.0", "fee": "0.0",
+        "price": "0.0", "stopprice": "0.00000", "limitprice": "0.00000", "misc": "", "oflags": "fciq"
+      },
+      "OAAAAA-BBBBB-CCCCC3": {
+        "refid": null, "userref": 0, "status": "canceled", "reason": "User requested",
+        "opentm": 1766680000.0, "closetm": 1766685000.0, "starttm": 0, "expiretm": 0,
+        "descr": {"pair": "ETHUSD", "type": "sell", "ordertype": "stop-loss-limit", "price": "3000.0",
+                  "price2": "2990.0", "leverage": "none", "order": "sell 1.0 ETHUSD @ stop loss 3000.0 -> limit 2990.0", "close": ""},
+        "vol": "1.00000000", "vol_exec": "0.40000000", "cost": "1196.0", "fee": "3.1",
+        "price": "2990.0", "stopprice": "0.00000", "limitprice": "0.00000", "misc": "", "oflags": "fciq"
+      }
+    },
+    "count": 3
+  }
+}

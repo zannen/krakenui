@@ -32,6 +32,8 @@ LEGACY_ASSETS = {"XBT": "BTC", "XDG": "DOGE"}
 
 @dataclasses.dataclass(frozen=True)
 class PairInfo:  # pylint: disable=too-many-instance-attributes
+    """One pair, with its names and decimal places."""
+
     pair_id: str  # XXBTZUSD
     altname: str  # XBTUSD
     wsname: str  # XBT/USD
@@ -59,6 +61,9 @@ def v2_symbol(wsname: str) -> str:
 
 
 class KrakenClient:  # pylint: disable=too-many-instance-attributes
+    """The only way to Kraken's REST API: one call at a time, public
+    replies cached, private calls paced to stay within the rate limit."""
+
     def __init__(  # pylint: disable=too-many-arguments
         self,
         store: Store,
@@ -198,10 +203,10 @@ class KrakenClient:  # pylint: disable=too-many-instance-attributes
         return rows, int(result["last"])
 
     def ws_token(self) -> str:
-        return self.private("GetWebSocketsToken")["token"]
+        return str(self.private("GetWebSocketsToken")["token"])
 
     def open_orders(self) -> dict:
-        return self.private("OpenOrders")["open"]
+        return dict(self.private("OpenOrders")["open"])
 
     def closed_orders(
         self, ofs: int = 0, start: float | None = None
@@ -215,7 +220,7 @@ class KrakenClient:  # pylint: disable=too-many-instance-attributes
         return result.get("closed", {}), int(result.get("count", 0))
 
     def query_orders(self, txids: list[str]) -> dict:
-        return self.private("QueryOrders", {"txid": ",".join(txids)})
+        return dict(self.private("QueryOrders", {"txid": ",".join(txids)}))
 
     # pairs
 

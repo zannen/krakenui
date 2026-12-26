@@ -1,3 +1,5 @@
+# pylint: disable=broad-exception-raised
+
 import urllib.parse
 from typing import Union
 

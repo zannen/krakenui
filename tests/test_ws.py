@@ -101,9 +101,7 @@ def test_backoff_doubles_to_cap_with_jitter():
 
 def test_heartbeat_timeout_forces_reconnect():
     msg = {"channel": "heartbeat"}
-    runner, handler, statuses, _, sockets, waits, _ = make(
-        [[msg, msg], [msg]]
-    )
+    runner, handler, statuses, _, sockets, waits, _ = make([[msg, msg], [msg]])
     runner.run()
     # two connections; the second was a reconnect
     assert handler.opens == [False, True]
@@ -141,9 +139,7 @@ def test_backoff_resets_after_5_minutes_connected():
 
 
 def test_fatal_stops_without_reconnect():
-    runner, _, statuses, fatals, sockets, _, _ = make(
-        [[{"fatal": True}], []]
-    )
+    runner, _, statuses, fatals, sockets, _, _ = make([[{"fatal": True}], []])
     runner.run()
     assert fatals == [["missing_websocket_permission"]]
     assert statuses[-1] == "error"

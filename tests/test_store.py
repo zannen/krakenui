@@ -107,9 +107,7 @@ def test_orders_range_and_newest(store):
     )
     ids = [o.id for o in store.closed_orders("XXBTZUSD", 1500, 3500)]
     assert ids == ["O2", "O3"]
-    assert [o.id for o in store.closed_orders("XXBTZUSD", 0, 2000)] == [
-        "O1"
-    ]
+    assert [o.id for o in store.closed_orders("XXBTZUSD", 0, 2000)] == ["O1"]
     assert store.newest_closetm() == 3000.0
     assert store.pairs_with_orders(2200) == {"XETHZUSD"}
 

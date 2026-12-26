@@ -9,7 +9,7 @@ from .orders import Order
 QUEUE_SIZE = 1000
 
 
-class Client:
+class Client:  # pylint: disable=too-few-public-methods
     """One SSE stream, viewing one pair and interval."""
 
     def __init__(self, pair: str, interval: int):
@@ -20,6 +20,8 @@ class Client:
 
 
 class Hub:
+    """Holds the SSE clients' queues and the latest status."""
+
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.clients: list[Client] = []

@@ -221,7 +221,7 @@ class PublicFeed:  # pylint: disable=too-many-instance-attributes
             )
             items.append(((pair, int(d["interval"])), row))
         items.sort(key=lambda kr: kr[1][0])
-        newest = {key: row for key, row in items}
+        newest = dict(items)
         for key, row in items:
             self._candle(key, row, publish=row is newest[key])
 

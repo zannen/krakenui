@@ -47,6 +47,9 @@ def fetch_closed(
 
 
 class PrivateFeed:  # pylint: disable=too-many-instance-attributes
+    """One connection to Kraken's private WebSocket (executions): holds
+    the open orders of every pair, and saves orders as they finish."""
+
     def __init__(  # pylint: disable=too-many-arguments
         self,
         client: KrakenClient,
@@ -81,7 +84,9 @@ class PrivateFeed:  # pylint: disable=too-many-instance-attributes
     def open_for(self, pair: str) -> list[dict]:
         with self.lock:
             orders = [
-                o for o in self.open.values() if o.pair == pair and shows_open(o)
+                o
+                for o in self.open.values()
+                if o.pair == pair and shows_open(o)
             ]
         return [o.to_json() for o in sorted(orders, key=lambda o: o.id)]
 

@@ -34,6 +34,9 @@ _FRACTION = re.compile(r"\.(\d{6})\d+")
 
 @dataclasses.dataclass
 class Order:  # pylint: disable=too-many-instance-attributes
+    """A Kraken order, the same whether it came from REST or the
+    WebSocket. Times are Unix seconds."""
+
     id: str
     pair: str  # Kraken pair id; not part of the JSON form
     side: str

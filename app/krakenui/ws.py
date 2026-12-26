@@ -32,6 +32,8 @@ class FatalError(Exception):
 
 
 class Handler(Protocol):
+    """What a feed provides to its runner."""
+
     def on_open(self, runner: "WSRunner", reconnect: bool) -> None: ...
 
     def on_message(self, runner: "WSRunner", msg: dict) -> None: ...

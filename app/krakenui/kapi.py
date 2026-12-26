@@ -17,6 +17,8 @@
 
 """A class to handle generic interaction with the Kraken API."""
 
+# pylint: disable=broad-exception-raised
+
 import base64
 import hashlib
 import hmac

@@ -8,6 +8,8 @@ class APIError(Exception):
 
 
 class NotConnectedError(Exception):
+    """Kept from baibaibot."""
+
     def __init__(self):
         super().__init__("Not connected to API server")
 

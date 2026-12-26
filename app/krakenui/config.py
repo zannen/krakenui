@@ -18,6 +18,8 @@ class ConfigError(Exception):
 
 @dataclasses.dataclass(frozen=True)
 class Config:  # pylint: disable=too-many-instance-attributes
+    """The checked settings; see sample-config.toml."""
+
     key: str
     secret: str = dataclasses.field(repr=False)
     host: str = "127.0.0.1"
@@ -44,8 +46,10 @@ def is_loopback(host: str) -> bool:
 
 def _get(table: dict, section: str, name: str, kind, default):
     value = table.get(section, {}).get(name, default)
-    if kind is float and isinstance(value, int) and not isinstance(
-        value, bool
+    if (
+        kind is float
+        and isinstance(value, int)
+        and not isinstance(value, bool)
     ):
         value = float(value)
     if not isinstance(value, kind) or isinstance(value, bool):

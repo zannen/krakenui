@@ -34,9 +34,7 @@ def fixture_env():
         clock.now += seconds
         return False
 
-    backfill = Backfill(
-        client, store, running.append, found.extend, wait=wait
-    )
+    backfill = Backfill(client, store, running.append, found.extend, wait=wait)
     yield backfill, kapi, store, clock, running, found, waits
     store.close()
 

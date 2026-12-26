@@ -32,6 +32,7 @@ STATIC_FILES = {
     "/app.js": "app.js",
     "/logic.js": "logic.js",
     "/axis-dots.js": "axis-dots.js",
+    "/open-lines.js": "open-lines.js",
     "/vendor/lightweight-charts.standalone.production.js": (
         "vendor/lightweight-charts.standalone.production.js"
     ),

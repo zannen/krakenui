@@ -1,0 +1,252 @@
+// Pure functions used by app.js, kept here so that Node can test them
+// (node --test tests/js). Loaded as a classic script it defines KrakenLogic;
+// required from Node it exports the same object.
+(function (root) {
+  "use strict";
+
+  const BUY_COLOR = "#00e676";
+  const SELL_COLOR = "#ff1744";
+
+  const PERMISSIONS = [
+    "Query open orders & trades",
+    "Query closed orders & trades",
+    "Access WebSocket API",
+  ];
+
+  const HOW_TO_FIX =
+    "In Kraken, go to Settings → API, edit this key, and turn on ";
+
+  const PROBLEM_TEXT = {
+    missing_websocket_permission:
+      "This key doesn't have WebSocket permission. " +
+      HOW_TO_FIX +
+      "“Access WebSocket API” (called “WebSocket interface” on some pages).",
+    missing_open_orders_permission:
+      "This key can't see your open orders. " +
+      HOW_TO_FIX +
+      "“Query open orders & trades” under Orders and trades.",
+    missing_closed_orders_permission:
+      "This key can't see your order history. " +
+      HOW_TO_FIX +
+      "“Query closed orders & trades” under Orders and trades.",
+    invalid_key:
+      "Kraken doesn't accept this key. Check the key and secret in the " +
+      "config file, or create a new key. (Another program using the same " +
+      "key at the same time can also cause this.)",
+    kraken_unreachable:
+      "Kraken can't be reached at the moment. The server tries again " +
+      "every 30 seconds.",
+    kraken_error:
+      "Kraken returned an error while the key was being checked. The " +
+      "server tries again every 30 seconds.",
+  };
+
+  const INTERVAL_LABELS = {
+    1: "1m",
+    5: "5m",
+    15: "15m",
+    30: "30m",
+    60: "1h",
+    240: "4h",
+    1440: "1d",
+    10080: "1w",
+    21600: "15d",
+  };
+
+  /** Start time of the candle an order closed in. */
+  function candleTime(closetm, interval) {
+    const step = interval * 60;
+    return Math.floor(closetm / step) * step;
+  }
+
+  function isWhitespace(item) {
+    return item.open === undefined;
+  }
+
+  /**
+   * Series markers for closed orders: a dot on the candle the order closed
+   * in, at the price it filled at. Orders outside the loaded candles, or in
+   * a gap, are left out.
+   */
+  function closedMarkers(orders, candles, interval) {
+    const times = new Set();
+    for (const c of candles) {
+      if (!isWhitespace(c)) {
+        times.add(c.time);
+      }
+    }
+    const markers = [];
+    for (const o of orders) {
+      if (o.closetm === null || o.price === null) {
+        continue;
+      }
+      const time = candleTime(o.closetm, interval);
+      if (!times.has(time)) {
+        continue;
+      }
+      markers.push({
+        time: time,
+        position: "atPriceMiddle",
+        price: o.price,
+        shape: "circle",
+        color: o.side === "buy" ? BUY_COLOR : SELL_COLOR,
+        id: o.id,
+      });
+    }
+    markers.sort((a, b) => a.time - b.time || a.price - b.price);
+    return markers;
+  }
+
+  /** The dot (as drawn by OpenOrderAxisDots) within radius of x, y. */
+  function hitTestDots(dots, x, y, radius) {
+    const r = radius === undefined ? 6 : radius;
+    let best = null;
+    let bestDist = Infinity;
+    for (const d of dots) {
+      const dist = Math.hypot(d.x - x, d.y - y);
+      if (dist <= r && dist < bestDist) {
+        best = d;
+        bestDist = dist;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Fold a live candle into the series data (oldest first). Returns
+   * "replace" (the forming candle changed), "append" (a new candle) or
+   * null (older than the newest candle: ignore it).
+   */
+  function mergeCandle(data, candle) {
+    const last = data.length ? data[data.length - 1] : null;
+    if (last && candle.time < last.time) {
+      return null;
+    }
+    if (last && candle.time === last.time) {
+      data[data.length - 1] = candle;
+      return "replace";
+    }
+    data.push(candle);
+    return "append";
+  }
+
+  /** Older candles in front of data; items both have are kept once. */
+  function mergeOlder(older, data) {
+    const first = data.length ? data[0].time : Infinity;
+    return older.filter((c) => c.time < first).concat(data);
+  }
+
+  /** Newer candles (from a catch-up) replace data from their first time. */
+  function mergeNewer(data, newer) {
+    if (!newer.length) {
+      return data;
+    }
+    const from = newer[0].time;
+    return data.filter((c) => c.time < from).concat(newer);
+  }
+
+  function newestTime(data) {
+    for (let i = data.length - 1; i >= 0; i--) {
+      if (!isWhitespace(data[i])) {
+        return data[i].time;
+      }
+    }
+    return null;
+  }
+
+  function oldestTime(data) {
+    return data.length ? data[0].time : null;
+  }
+
+  function problemText(problem) {
+    return PROBLEM_TEXT[problem.code] || problem.message || problem.code;
+  }
+
+  function capitalise(s) {
+    return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  }
+
+  function formatTime(seconds) {
+    if (seconds === null || seconds === undefined) {
+      return "";
+    }
+    return new Date(seconds * 1000).toLocaleString();
+  }
+
+  function formatNumber(n, decimals) {
+    if (n === null || n === undefined) {
+      return "";
+    }
+    return Number(n).toFixed(decimals);
+  }
+
+  /** The tooltip's lines for an order: [{text, small}]. */
+  function tooltipLines(order, pairDecimals, lotDecimals) {
+    const type = order.ordertype.replace(/-/g, " ");
+    let price = formatNumber(order.price, pairDecimals);
+    if (order.price2 !== null && order.price2 !== undefined) {
+      price += " / " + formatNumber(order.price2, pairDecimals);
+    }
+    const lines = [
+      { text: capitalise(order.side) + " " + type, small: false },
+      {
+        text: (order.closetm ? "Average price " : "Price ") + price,
+        small: false,
+      },
+      {
+        text:
+          "Volume " +
+          formatNumber(order.volume, lotDecimals) +
+          " (executed " +
+          formatNumber(order.vol_exec, lotDecimals) +
+          ")",
+        small: false,
+      },
+      { text: "Status " + order.status, small: false },
+    ];
+    if (order.opentm) {
+      lines.push({ text: "Opened " + formatTime(order.opentm), small: false });
+    }
+    if (order.closetm) {
+      lines.push({ text: "Closed " + formatTime(order.closetm), small: false });
+    }
+    lines.push({ text: order.id, small: true });
+    return lines;
+  }
+
+  /** The connection badge for our own stream and Kraken's feeds. */
+  function badge(streamOpen, status) {
+    if (!streamOpen) {
+      return { text: "Offline", cls: "offline" };
+    }
+    const feeds = (status && status.feeds) || {};
+    if (feeds.public === "live" && feeds.private === "live") {
+      return { text: "Live", cls: "live" };
+    }
+    return { text: "Reconnecting…", cls: "reconnecting" };
+  }
+
+  const api = {
+    BUY_COLOR,
+    SELL_COLOR,
+    INTERVAL_LABELS,
+    PERMISSIONS,
+    badge,
+    candleTime,
+    closedMarkers,
+    hitTestDots,
+    isWhitespace,
+    mergeCandle,
+    mergeNewer,
+    mergeOlder,
+    newestTime,
+    oldestTime,
+    problemText,
+    tooltipLines,
+  };
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = api;
+  } else {
+    root.KrakenLogic = api;
+  }
+})(this);

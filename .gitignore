@@ -1,0 +1,11 @@
+__pycache__/
+.mypy_cache/
+.pytest_cache/
+.venv/
+node_modules/
+config.toml
+*.db
+*.db-shm
+*.db-wal
+plan.md
+design.md

@@ -1,0 +1,43 @@
+{
+  "snapshot": {
+    "channel": "executions", "type": "snapshot", "sequence": 1,
+    "data": [
+      {"order_id": "OSNAP1-AAAAA-BBBBB1", "symbol": "BTC/USD", "order_qty": 0.01, "cum_cost": 0.0,
+       "time_in_force": "GTC", "exec_type": "new", "side": "buy", "order_type": "limit",
+       "limit_price": 50000.0, "order_status": "new", "timestamp": "2026-12-25T10:00:00.123456789Z"},
+      {"order_id": "OSNAP1-AAAAA-BBBBB2", "symbol": "ETH/USD", "order_qty": 2.0, "cum_cost": 0.0,
+       "exec_type": "new", "side": "sell", "order_type": "stop-loss-limit", "limit_price": 2400.0,
+       "triggers": {"reference": "last", "price": 2450.0, "price_type": "static", "status": "untriggered"},
+       "order_status": "new", "timestamp": "2026-12-25T11:00:00.000000Z"},
+      {"order_id": "OSNAP1-AAAAA-BBBBB3", "symbol": "BTC/USD", "order_qty": 0.5, "exec_type": "new",
+       "side": "sell", "order_type": "market", "order_status": "new", "timestamp": "2026-12-25T11:00:00Z"}
+    ]
+  },
+  "fill": [
+    {"channel": "executions", "type": "update", "sequence": 2,
+     "data": [{"order_id": "OAAAAA-BBBBB-CCCCC1", "symbol": "BTC/USD", "order_qty": 0.05, "cum_cost": 0.0,
+               "time_in_force": "GTC", "exec_type": "pending_new", "side": "buy", "order_type": "limit",
+               "limit_price": 64250.1, "order_status": "pending_new", "timestamp": "2025-12-25T22:00:00.120000Z"}]},
+    {"channel": "executions", "type": "update", "sequence": 3,
+     "data": [{"order_id": "OAAAAA-BBBBB-CCCCC1", "exec_type": "new", "order_status": "new",
+               "timestamp": "2025-12-25T22:00:00.130000Z"}]},
+    {"channel": "executions", "type": "update", "sequence": 4,
+     "data": [{"order_id": "OAAAAA-BBBBB-CCCCC1", "exec_id": "TXXXXX-YYYYY-ZZZZZ1", "exec_type": "trade",
+               "symbol": "BTC/USD", "side": "buy", "last_qty": 0.02, "last_price": 64248.0, "order_type": "limit",
+               "order_status": "partially_filled", "cum_qty": 0.02, "cum_cost": 1284.96, "avg_price": 64248.0,
+               "timestamp": "2025-12-25T22:30:00.000000Z"}]},
+    {"channel": "executions", "type": "update", "sequence": 5,
+     "data": [{"order_id": "OAAAAA-BBBBB-CCCCC1", "exec_id": "TXXXXX-YYYYY-ZZZZZ2", "exec_type": "trade",
+               "symbol": "BTC/USD", "side": "buy", "last_qty": 0.03, "last_price": 64248.0, "order_type": "limit",
+               "order_status": "filled", "cum_qty": 0.05, "cum_cost": 3212.4, "avg_price": 64248.0,
+               "timestamp": "2025-12-25T23:00:00.500000Z"}]},
+    {"channel": "executions", "type": "update", "sequence": 6,
+     "data": [{"order_id": "OAAAAA-BBBBB-CCCCC1", "exec_type": "filled", "order_status": "filled",
+               "cum_qty": 0.05, "avg_price": 64248.0, "timestamp": "2025-12-25T23:00:00.500000Z"}]}
+  ],
+  "cancel_unfilled": [
+    {"channel": "executions", "type": "update", "sequence": 7,
+     "data": [{"order_id": "OSNAP1-AAAAA-BBBBB1", "exec_type": "canceled", "order_status": "canceled",
+               "reason": "User requested", "timestamp": "2026-12-25T12:00:00Z"}]}
+  ]
+}

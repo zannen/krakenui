@@ -1,0 +1,15 @@
+{
+  "error": [],
+  "result": {
+    "XXBTZUSD": {"altname": "XBTUSD", "wsname": "XBT/USD", "base": "XXBT", "quote": "ZUSD",
+                 "pair_decimals": 1, "lot_decimals": 8},
+    "XETHZUSD": {"altname": "ETHUSD", "wsname": "ETH/USD", "base": "XETH", "quote": "ZUSD",
+                 "pair_decimals": 2, "lot_decimals": 8},
+    "XDGUSD": {"altname": "XDGUSD", "wsname": "XDG/USD", "base": "XXDG", "quote": "ZUSD",
+               "pair_decimals": 7, "lot_decimals": 8},
+    "OLDPAIR": {"altname": "OLDUSD", "wsname": "OLD/USD", "base": "OLD", "quote": "ZUSD",
+                "pair_decimals": 4, "lot_decimals": 8},
+    "XBTUSD.d": {"altname": "XBTUSD.d", "base": "XXBT", "quote": "ZUSD",
+                 "pair_decimals": 1, "lot_decimals": 8}
+  }
+}

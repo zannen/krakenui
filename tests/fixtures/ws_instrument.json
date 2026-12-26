@@ -1,0 +1,11 @@
+{
+  "channel": "instrument", "type": "snapshot",
+  "data": {
+    "assets": [{"id": "BTC"}, {"id": "USD"}, {"id": "ETH"}, {"id": "DOGE"}],
+    "pairs": [
+      {"symbol": "BTC/USD", "base": "BTC", "quote": "USD", "status": "online"},
+      {"symbol": "ETH/USD", "base": "ETH", "quote": "USD", "status": "online"},
+      {"symbol": "DOGE/USD", "base": "DOGE", "quote": "USD", "status": "online"}
+    ]
+  }
+}

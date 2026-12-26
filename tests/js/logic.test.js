@@ -1,0 +1,174 @@
+"use strict";
+
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const L = require("../../app/static/logic.js");
+
+const T0 = 1766700000; // 22:00 UTC
+
+function order(fields) {
+  return Object.assign(
+    {
+      id: "O1",
+      side: "buy",
+      ordertype: "limit",
+      price: 100,
+      price2: null,
+      volume: 1,
+      vol_exec: 1,
+      status: "closed",
+      opentm: T0 - 60,
+      closetm: T0 + 90.5,
+    },
+    fields,
+  );
+}
+
+test("candleTime snaps to the candle start", () => {
+  assert.equal(L.candleTime(T0 + 90.5, 1), T0 + 60);
+  assert.equal(L.candleTime(T0 + 3599, 60), T0);
+  assert.equal(L.candleTime(T0, 60), T0);
+});
+
+test("closedMarkers puts a dot at the fill price on its candle", () => {
+  const candles = [{ time: T0, open: 1 }, { time: T0 + 60, open: 1 }];
+  const markers = L.closedMarkers(
+    [order({}), order({ id: "O2", side: "sell", price: 99, closetm: T0 + 1 })],
+    candles,
+    1,
+  );
+  assert.deepEqual(markers, [
+    {
+      time: T0,
+      position: "atPriceMiddle",
+      price: 99,
+      shape: "circle",
+      color: L.SELL_COLOR,
+      id: "O2",
+    },
+    {
+      time: T0 + 60,
+      position: "atPriceMiddle",
+      price: 100,
+      shape: "circle",
+      color: L.BUY_COLOR,
+      id: "O1",
+    },
+  ]);
+});
+
+test("closedMarkers drops orders outside the candles or in a gap", () => {
+  const candles = [{ time: T0, open: 1 }, { time: T0 + 60 }];
+  const markers = L.closedMarkers(
+    [order({ closetm: T0 + 61 }), order({ closetm: T0 - 1 })],
+    candles,
+    1,
+  );
+  assert.deepEqual(markers, []);
+});
+
+test("closedMarkers gives several orders in one candle a dot each", () => {
+  const candles = [{ time: T0, open: 1 }];
+  const markers = L.closedMarkers(
+    [
+      order({ id: "A", closetm: T0 + 1, price: 5 }),
+      order({ id: "B", closetm: T0 + 2, price: 6 }),
+    ],
+    candles,
+    1,
+  );
+  assert.deepEqual(
+    markers.map((m) => [m.id, m.price]),
+    [
+      ["A", 5],
+      ["B", 6],
+    ],
+  );
+});
+
+test("hitTestDots finds the nearest dot within 6px", () => {
+  const dots = [
+    { x: 4, y: 100, order: "a" },
+    { x: 4, y: 108, order: "b" },
+  ];
+  assert.equal(L.hitTestDots(dots, 5, 103).order, "a");
+  assert.equal(L.hitTestDots(dots, 5, 106).order, "b");
+  assert.equal(L.hitTestDots(dots, 4, 120), null);
+  assert.equal(L.hitTestDots(dots, 20, 100), null);
+  assert.equal(L.hitTestDots([], 0, 0), null);
+});
+
+test("mergeCandle replaces, appends or ignores", () => {
+  const data = [{ time: T0, close: 1 }];
+  assert.equal(L.mergeCandle(data, { time: T0, close: 2 }), "replace");
+  assert.deepEqual(data, [{ time: T0, close: 2 }]);
+  assert.equal(L.mergeCandle(data, { time: T0 + 60, close: 3 }), "append");
+  assert.equal(data.length, 2);
+  assert.equal(L.mergeCandle(data, { time: T0, close: 9 }), null);
+  assert.equal(data[0].close, 2);
+  assert.equal(L.mergeCandle([], { time: T0 }), "append");
+});
+
+test("mergeOlder and mergeNewer keep each time once", () => {
+  const data = [{ time: 120 }, { time: 180 }];
+  assert.deepEqual(
+    L.mergeOlder([{ time: 0 }, { time: 60 }, { time: 120 }], data).map(
+      (c) => c.time,
+    ),
+    [0, 60, 120, 180],
+  );
+  const newer = [{ time: 180, close: 2 }, { time: 240 }];
+  const merged = L.mergeNewer(data, newer);
+  assert.deepEqual(
+    merged.map((c) => c.time),
+    [120, 180, 240],
+  );
+  assert.equal(merged[1].close, 2);
+  assert.equal(L.mergeNewer(data, []), data);
+});
+
+test("newestTime skips whitespace items", () => {
+  assert.equal(L.newestTime([{ time: 1, open: 1 }, { time: 2 }]), 1);
+  assert.equal(L.newestTime([]), null);
+  assert.equal(L.oldestTime([{ time: 5 }]), 5);
+});
+
+test("problemText maps codes to panel text", () => {
+  const text = L.problemText({ code: "missing_websocket_permission" });
+  assert.match(text, /WebSocket permission/);
+  assert.match(text, /Settings → API/);
+  for (const code of [
+    "missing_open_orders_permission",
+    "missing_closed_orders_permission",
+    "invalid_key",
+    "kraken_unreachable",
+    "kraken_error",
+  ]) {
+    assert.notEqual(L.problemText({ code }), code);
+  }
+  assert.equal(L.problemText({ code: "new_code", message: "msg" }), "msg");
+});
+
+test("tooltipLines describes an order", () => {
+  const lines = L.tooltipLines(
+    order({ ordertype: "stop-loss-limit", price2: 98, side: "sell" }),
+    1,
+    4,
+  );
+  assert.equal(lines[0].text, "Sell stop loss limit");
+  assert.equal(lines[1].text, "Average price 100.0 / 98.0");
+  assert.equal(lines[2].text, "Volume 1.0000 (executed 1.0000)");
+  assert.equal(lines[lines.length - 1].text, "O1");
+  assert.equal(lines[lines.length - 1].small, true);
+  const open = L.tooltipLines(order({ closetm: null, status: "open" }), 2, 2);
+  assert.equal(open[1].text, "Price 100.00");
+  assert.ok(!open.some((l) => l.text.startsWith("Closed")));
+});
+
+test("badge", () => {
+  const live = { feeds: { public: "live", private: "live" } };
+  assert.equal(L.badge(false, live).text, "Offline");
+  assert.equal(L.badge(true, live).text, "Live");
+  const down = { feeds: { public: "reconnecting", private: "live" } };
+  assert.equal(L.badge(true, down).cls, "reconnecting");
+});

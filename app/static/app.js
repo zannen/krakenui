@@ -27,6 +27,9 @@ let chart = null;
 let series = null;
 let markers = null;
 let axisDots = null;
+let openLines = null;
+
+const SHOW_OPEN_TIME_KEY = "krakenui.showOpenTime";
 
 class HttpError extends Error {
   constructor(status, body) {
@@ -107,6 +110,8 @@ function createChart() {
     wickUpColor: "#4f9c93",
     wickDownColor: "#a85a61",
   });
+  openLines = new ClosedOrderOpenLines();
+  series.attachPrimitive(openLines);
   markers = LC.createSeriesMarkers(series, [], { zOrder: "aboveSeries" });
   axisDots = new OpenOrderAxisDots();
   series.attachPrimitive(axisDots);
@@ -122,9 +127,26 @@ function createChart() {
 }
 
 function renderMarkers() {
-  markers.setMarkers(
-    L.closedMarkers([...state.closed.values()], state.data, state.interval),
-  );
+  const closed = [...state.closed.values()];
+  markers.setMarkers(L.closedMarkers(closed, state.data, state.interval));
+  openLines.setLines(L.openLines(closed, state.data, state.interval));
+}
+
+function loadShowOpenTime() {
+  try {
+    return localStorage.getItem(SHOW_OPEN_TIME_KEY) === "1";
+  } catch {
+    return false; // storage unavailable: start with it off
+  }
+}
+
+function setShowOpenTime(show) {
+  openLines.setVisible(show);
+  try {
+    localStorage.setItem(SHOW_OPEN_TIME_KEY, show ? "1" : "0");
+  } catch {
+    // storage unavailable: the choice lasts until the page is reloaded
+  }
 }
 
 function applyPriceFormat() {
@@ -556,6 +578,12 @@ async function init() {
     choose(state.pair, Number(e.target.value)),
   );
   createChart();
+  const showOpenTime = loadShowOpenTime();
+  $("show-open-time").checked = showOpenTime;
+  openLines.setVisible(showOpenTime);
+  $("show-open-time").addEventListener("change", (e) =>
+    setShowOpenTime(e.target.checked),
+  );
   try {
     const status = await getJSON("/api/status");
     state.status = status;

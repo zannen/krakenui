@@ -18,10 +18,14 @@ export default [
     },
   },
   {
-    // logic.js and axis-dots.js run first and define these for app.js
+    // logic.js, axis-dots.js and open-lines.js run first and define these for app.js
     files: ["app/static/app.js"],
     languageOptions: {
-      globals: { KrakenLogic: "readonly", OpenOrderAxisDots: "readonly" },
+      globals: {
+        KrakenLogic: "readonly",
+        OpenOrderAxisDots: "readonly",
+        ClosedOrderOpenLines: "readonly",
+      },
     },
   },
   {

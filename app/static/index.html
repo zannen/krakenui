@@ -14,6 +14,10 @@
       <label>Interval
         <select id="interval" aria-label="Interval"></select>
       </label>
+      <label class="toggle">
+        <input id="show-open-time" type="checkbox">
+        Show open time of closed orders
+      </label>
       <span id="badge" class="badge offline">Offline</span>
       <span id="backfill" class="note" hidden>loading order history&hellip;</span>
       <span id="ratelimit" class="note" hidden>Kraken rate limit: showing stored data</span>
@@ -36,6 +40,7 @@
     <script src="/vendor/lightweight-charts.standalone.production.js"></script>
     <script src="/logic.js"></script>
     <script src="/axis-dots.js"></script>
+    <script src="/open-lines.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

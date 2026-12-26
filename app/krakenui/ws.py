@@ -82,6 +82,8 @@ class WSRunner:  # pylint: disable=too-many-instance-attributes
         self.send_lock = threading.Lock()
         self.thread: threading.Thread | None = None
         self.state = "stopped"
+        # each start() is a new generation; older threads see they're stale
+        self.generation = 0
 
     def _status(self, state: str) -> None:
         if state != self.state:
@@ -89,6 +91,7 @@ class WSRunner:  # pylint: disable=too-many-instance-attributes
             self.on_status(state)
 
     def start(self) -> None:
+        self.generation += 1
         self.stopped.clear()
         self.thread = threading.Thread(
             target=self.run, name=self.name, daemon=True
@@ -120,18 +123,22 @@ class WSRunner:  # pylint: disable=too-many-instance-attributes
     def wait(self, seconds: float) -> None:
         self.stopped.wait(seconds)
 
+    def halted(self, generation: int) -> bool:
+        return self.stopped.is_set() or generation != self.generation
+
     def run(self) -> None:
+        generation = self.generation
         connected_before = False
-        while not self.stopped.is_set():
+        while not self.halted(generation):
             self._status("reconnecting" if connected_before else "connecting")
-            outcome = self.run_once(connected_before)
-            if outcome == "fatal" or self.stopped.is_set():
+            outcome = self.run_once(connected_before, generation)
+            if outcome == "fatal" or self.halted(generation):
                 break
             connected_before = connected_before or outcome == "lost"
             self._status("reconnecting")
             self.wait(self.backoff.next())
 
-    def run_once(self, reconnect: bool) -> str:
+    def run_once(self, reconnect: bool, generation: int = 0) -> str:
         """One connection, from connect to loss. Returns "failed" (no
         connection made), "lost", "fatal" or "stopped"."""
         try:
@@ -145,8 +152,8 @@ class WSRunner:  # pylint: disable=too-many-instance-attributes
             self.handler.on_open(self, reconnect)
             self._status("live")
             log.info("%s: connected", self.name)
-            self._pump(ws)
-            outcome = "stopped" if self.stopped.is_set() else "lost"
+            self._pump(ws, generation)
+            outcome = "stopped" if self.halted(generation) else "lost"
         except FatalError as e:
             log.error("%s: stopping: %s", self.name, e)
             self._status("error")
@@ -171,10 +178,10 @@ class WSRunner:  # pylint: disable=too-many-instance-attributes
             self.backoff.reset()
         return outcome
 
-    def _pump(self, ws: Any) -> None:
+    def _pump(self, ws: Any, generation: int) -> None:
         ws.settimeout(1)
         last_rx = last_ping = self.clock()
-        while not self.stopped.is_set():
+        while not self.halted(generation):
             try:
                 text = ws.recv()
             except websocket.WebSocketTimeoutException:

@@ -36,14 +36,16 @@ class Backfill:
         self.stopped = threading.Event()
         self.wait = wait or self.stopped.wait
         self.thread: threading.Thread | None = None
+        self.generation = 0
 
     @property
     def done(self) -> bool:
         return bool(self.store.get_state(STATE_KEY, {}).get("done"))
 
     def start(self) -> None:
-        if self.done or (self.thread and self.thread.is_alive()):
+        if self.done:
             return
+        self.generation += 1
         self.stopped.clear()
         self.thread = threading.Thread(
             target=self.run, name="backfill", daemon=True
@@ -57,11 +59,12 @@ class Backfill:
         state = self.store.get_state(STATE_KEY, {"ofs": 0, "done": False})
         if state.get("done"):
             return
+        generation = self.generation
         self.on_running(True)
         ofs = int(state.get("ofs", 0))
         log.info("backfilling closed orders from offset %d", ofs)
         try:
-            while not self.stopped.is_set():
+            while not self.stopped.is_set() and generation == self.generation:
                 try:
                     orders, n, count = fetch_closed(
                         self.client, self.store, None, ofs
@@ -82,4 +85,5 @@ class Backfill:
                     log.info("backfill done: %d closed orders", ofs)
                     break
         finally:
-            self.on_running(False)
+            if generation == self.generation:
+                self.on_running(False)

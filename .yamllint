@@ -1,6 +1,7 @@
 extends: default
 
 ignore: |
+  .venv/
   build/
   node_modules/
 

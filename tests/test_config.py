@@ -84,3 +84,9 @@ def test_missing_file(tmp_path):
 def test_bad_toml(tmp_path):
     with pytest.raises(config.ConfigError, match="TOML"):
         config.load(write(tmp_path, "[kraken\n"))
+
+
+def test_secret_not_base64(tmp_path):
+    text = GOOD.replace('secret = "c2VjcmV0"', 'secret = "not base64!"')
+    with pytest.raises(config.ConfigError, match="base64"):
+        config.load(write(tmp_path, text))

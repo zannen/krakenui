@@ -1,5 +1,7 @@
 """Loading and checking the TOML config file."""
 
+import base64
+import binascii
 import dataclasses
 import ipaddress
 import os
@@ -73,6 +75,12 @@ def parse(table: dict) -> Config:
     secret = _get(table, "kraken", "secret", str, "")
     if not key or not secret:
         raise ConfigError("[kraken] key and secret are required")
+    try:
+        base64.b64decode(secret, validate=True)
+    except binascii.Error as e:
+        raise ConfigError(
+            "[kraken] secret is not base64: copy it exactly as Kraken shows it"
+        ) from e
     host = _get(table, "server", "host", str, "127.0.0.1")
     if not is_loopback(host):
         raise ConfigError(

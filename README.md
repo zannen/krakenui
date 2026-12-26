@@ -12,6 +12,9 @@ orders shown the way Kraken's charts used to show them:
   the axis labels left readable. An order priced off the visible scale is a
   small triangle at the top or bottom of the axis.
 - Hover over a dot to see the order's details.
+- Tick **Show open time of closed orders** to draw a dotted line from each
+  closed order's dot back to when the order was opened. The choice is
+  remembered in your browser.
 
 Candles and your orders update live over Kraken's WebSocket API. Candles and
 order history are stored locally in SQLite, so they're never fetched twice,

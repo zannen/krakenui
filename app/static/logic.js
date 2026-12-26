@@ -97,6 +97,51 @@
     return markers;
   }
 
+  /** The first time in candles (oldest first) at or after t, or null. */
+  function firstTimeFrom(candles, t) {
+    let lo = 0;
+    let hi = candles.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (candles[mid].time < t) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return lo < candles.length ? candles[lo].time : null;
+  }
+
+  /**
+   * Lines from each closed order's dot back to the candle it was opened
+   * in, at the order's price. openTime is null when the order was opened
+   * before the oldest loaded candle: the line runs to the chart's left
+   * edge. An open time in a gap uses the first candle after the gap.
+   */
+  function openLines(orders, candles, interval) {
+    const lines = [];
+    const first = candles.length ? candles[0].time : null;
+    const byId = new Map(orders.map((o) => [o.id, o]));
+    for (const m of closedMarkers(orders, candles, interval)) {
+      const o = byId.get(m.id);
+      if (!o || o.opentm === null || o.opentm === undefined) {
+        continue;
+      }
+      const start = candleTime(o.opentm, interval);
+      if (start >= m.time) {
+        continue; // opened in the same candle: nothing to draw
+      }
+      lines.push({
+        id: o.id,
+        price: m.price,
+        color: m.color,
+        closeTime: m.time,
+        openTime: start < first ? null : firstTimeFrom(candles, start),
+      });
+    }
+    return lines;
+  }
+
   /** The dot (as drawn by OpenOrderAxisDots) within radius of x, y. */
   function hitTestDots(dots, x, y, radius) {
     const r = radius === undefined ? 6 : radius;
@@ -234,6 +279,7 @@
     badge,
     candleTime,
     closedMarkers,
+    openLines,
     hitTestDots,
     isWhitespace,
     mergeCandle,

@@ -172,3 +172,55 @@ test("badge", () => {
   const down = { feeds: { public: "reconnecting", private: "live" } };
   assert.equal(L.badge(true, down).cls, "reconnecting");
 });
+
+test("openLines runs from the dot back to the open candle", () => {
+  const candles = [0, 60, 120, 180].map((t) => ({ time: T0 + t, open: 1 }));
+  const lines = L.openLines(
+    [order({ opentm: T0 + 70, closetm: T0 + 190, price: 101 })],
+    candles,
+    1,
+  );
+  assert.deepEqual(lines, [
+    {
+      id: "O1",
+      price: 101,
+      color: L.BUY_COLOR,
+      closeTime: T0 + 180,
+      openTime: T0 + 60,
+    },
+  ]);
+});
+
+test("openLines clips to the left edge when opened before the data", () => {
+  const candles = [{ time: T0, open: 1 }, { time: T0 + 60, open: 1 }];
+  const [line] = L.openLines(
+    [order({ opentm: T0 - 3600, closetm: T0 + 61 })],
+    candles,
+    1,
+  );
+  assert.equal(line.openTime, null);
+});
+
+test("openLines uses the first candle after a gap", () => {
+  const candles = [
+    { time: T0, open: 1 },
+    { time: T0 + 60 }, // whitespace: the gap starts
+    { time: T0 + 600, open: 1 },
+    { time: T0 + 660, open: 1 },
+  ];
+  const [line] = L.openLines(
+    [order({ opentm: T0 + 300, closetm: T0 + 670 })],
+    candles,
+    1,
+  );
+  assert.equal(line.openTime, T0 + 600);
+});
+
+test("openLines skips orders opened in their closing candle or with no open time", () => {
+  const candles = [{ time: T0, open: 1 }];
+  const orders = [
+    order({ opentm: T0 + 5, closetm: T0 + 50 }),
+    order({ id: "O2", opentm: null, closetm: T0 + 50 }),
+  ];
+  assert.deepEqual(L.openLines(orders, candles, 1), []);
+});

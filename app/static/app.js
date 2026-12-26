@@ -1,0 +1,572 @@
+"use strict";
+
+const L = KrakenLogic;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  config: null,
+  pairs: [],
+  pairInfo: null,
+  pair: null,
+  interval: null,
+  data: [], // candles and whitespace items, oldest first
+  moreBefore: false,
+  closed: new Map(), // id -> closed order
+  open: [],
+  status: null,
+  stream: null,
+  streamOpen: false,
+  needCatchUp: false,
+  abort: null,
+  loadingOlder: false,
+  axisHover: null,
+  markerHover: null,
+};
+
+let chart = null;
+let series = null;
+let markers = null;
+let axisDots = null;
+
+class HttpError extends Error {
+  constructor(status, body) {
+    super((body && body.error) || "HTTP " + status);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+async function getJSON(url, signal) {
+  const resp = await fetch(url, { signal: signal });
+  const body = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    throw new HttpError(resp.status, body);
+  }
+  return body;
+}
+
+function setMessage(text) {
+  $("message").textContent = text || "";
+}
+
+// chart
+
+function pad(n) {
+  return String(n).padStart(2, "0");
+}
+
+function tickMark(time, type) {
+  const d = new Date(time * 1000);
+  switch (type) {
+    case 0:
+      return String(d.getFullYear());
+    case 1:
+      return d.toLocaleString(undefined, { month: "short" });
+    case 2:
+      return String(d.getDate());
+    case 4:
+      return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds());
+    default:
+      return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+}
+
+function createChart() {
+  const LC = LightweightCharts;
+  chart = LC.createChart($("chart"), {
+    autoSize: true,
+    layout: {
+      background: { color: "#131722" },
+      textColor: "#d1d4dc",
+      // the logo adds an inline style, which the page's CSP blocks; the
+      // attribution is a link in the top bar instead
+      attributionLogo: false,
+    },
+    grid: {
+      vertLines: { color: "#1f2430" },
+      horzLines: { color: "#1f2430" },
+    },
+    rightPriceScale: { borderColor: "#2a2e39" },
+    timeScale: {
+      borderColor: "#2a2e39",
+      timeVisible: true,
+      secondsVisible: false,
+      tickMarkFormatter: tickMark,
+    },
+    crosshair: { mode: LC.CrosshairMode.Normal },
+    localization: {
+      timeFormatter: (time) => new Date(time * 1000).toLocaleString(),
+    },
+  });
+  // muted candles, so the bright order dots stand out on either colour
+  series = chart.addSeries(LC.CandlestickSeries, {
+    upColor: "#3d7f78",
+    downColor: "#8c4a50",
+    borderUpColor: "#4f9c93",
+    borderDownColor: "#a85a61",
+    wickUpColor: "#4f9c93",
+    wickDownColor: "#a85a61",
+  });
+  markers = LC.createSeriesMarkers(series, [], { zOrder: "aboveSeries" });
+  axisDots = new OpenOrderAxisDots();
+  series.attachPrimitive(axisDots);
+
+  chart.subscribeCrosshairMove(onCrosshairMove);
+  chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange);
+  $("chart").addEventListener("mousemove", onMouseMove);
+  $("chart").addEventListener("mouseleave", () => {
+    state.axisHover = null;
+    state.markerHover = null;
+    hideTooltip();
+  });
+}
+
+function renderMarkers() {
+  markers.setMarkers(
+    L.closedMarkers([...state.closed.values()], state.data, state.interval),
+  );
+}
+
+function applyPriceFormat() {
+  const decimals = state.pairInfo ? state.pairInfo.pair_decimals : 2;
+  series.applyOptions({
+    priceFormat: {
+      type: "price",
+      precision: decimals,
+      minMove: Math.pow(10, -decimals),
+    },
+  });
+}
+
+// tooltips
+
+function showTooltip(order, x, y) {
+  const tip = $("tooltip");
+  tip.replaceChildren();
+  const info = state.pairInfo || { pair_decimals: 2, lot_decimals: 8 };
+  for (const line of L.tooltipLines(order, info.pair_decimals, info.lot_decimals)) {
+    const div = document.createElement("div");
+    div.textContent = line.text;
+    if (line.small) {
+      div.className = "small";
+    }
+    tip.appendChild(div);
+  }
+  tip.hidden = false;
+  const box = $("chart").getBoundingClientRect();
+  const width = tip.offsetWidth;
+  const height = tip.offsetHeight;
+  let left = x + 16;
+  if (left + width > box.width) {
+    left = x - width - 16;
+  }
+  const top = Math.max(0, Math.min(y + 16, box.height - height));
+  tip.style.left = Math.max(0, left) + "px";
+  tip.style.top = top + "px";
+}
+
+function hideTooltip() {
+  $("tooltip").hidden = true;
+}
+
+function onCrosshairMove(param) {
+  const id =
+    (param.hoveredInfo && param.hoveredInfo.objectId) || param.hoveredObjectId;
+  const order = id ? state.closed.get(id) : null;
+  state.markerHover = order && param.point ? order : null;
+  if (state.axisHover) {
+    return;
+  }
+  if (state.markerHover) {
+    showTooltip(state.markerHover, param.point.x, param.point.y);
+  } else {
+    hideTooltip();
+  }
+}
+
+function onMouseMove(event) {
+  const box = $("chart").getBoundingClientRect();
+  const axisWidth = chart.priceScale("right").width();
+  const axisLeft = box.width - axisWidth;
+  const x = event.clientX - box.left;
+  const y = event.clientY - box.top;
+  const hit = x >= axisLeft ? L.hitTestDots(axisDots.dots(), x - axisLeft, y) : null;
+  state.axisHover = hit ? hit.order : null;
+  if (hit) {
+    showTooltip(hit.order, axisLeft - 8, y);
+  } else if (!state.markerHover) {
+    hideTooltip();
+  }
+}
+
+// status and problems
+
+function applyStatus(status) {
+  state.status = status;
+  const b = L.badge(state.streamOpen, status);
+  $("badge").textContent = b.text;
+  $("badge").className = "badge " + b.cls;
+  $("backfill").hidden = !status.backfilling;
+  $("ratelimit").hidden = !status.rate_limited;
+  if (status.problems && status.problems.length) {
+    showProblems(status.problems);
+  }
+}
+
+function showProblems(problems) {
+  closeStream();
+  if (state.abort) {
+    state.abort.abort();
+  }
+  hideTooltip();
+  $("chart").hidden = true;
+  const list = $("problem-list");
+  list.replaceChildren();
+  for (const p of problems) {
+    const li = document.createElement("li");
+    li.textContent = L.problemText(p);
+    list.appendChild(li);
+  }
+  $("problems").hidden = false;
+}
+
+function hideProblems() {
+  $("problems").hidden = true;
+  $("chart").hidden = false;
+}
+
+async function recheck() {
+  $("recheck").disabled = true;
+  $("recheck-note").textContent = "Checking…";
+  try {
+    const status = await getJSON("/api/status?recheck=1");
+    if (status.ok) {
+      $("recheck-note").textContent = "";
+      hideProblems();
+      await start();
+    } else {
+      showProblems(status.problems);
+      $("recheck-note").textContent = "Still not working. Checks are limited to one every 10 seconds.";
+    }
+  } catch (e) {
+    $("recheck-note").textContent = "Cannot reach the krakenui server: " + e.message;
+  } finally {
+    $("recheck").disabled = false;
+  }
+}
+
+// loading
+
+function handleError(e) {
+  if (e.name === "AbortError") {
+    return;
+  }
+  if (e instanceof HttpError && e.status === 503 && e.body) {
+    showProblems(e.body.problems || []);
+    return;
+  }
+  setMessage(e.message);
+}
+
+async function loadChart() {
+  closeStream();
+  if (state.abort) {
+    state.abort.abort();
+  }
+  const abort = new AbortController();
+  state.abort = abort;
+  state.closed = new Map();
+  state.open = [];
+  state.data = [];
+  hideTooltip();
+  setMessage("Loading…");
+  applyPriceFormat();
+  try {
+    const q = "pair=" + encodeURIComponent(state.pair) + "&interval=" + state.interval;
+    const c = await getJSON("/api/candles?" + q, abort.signal);
+    state.data = c.candles;
+    state.moreBefore = c.more_before;
+    series.setData(state.data);
+    markers.setMarkers([]);
+    axisDots.setOrders([]);
+    const first = L.oldestTime(state.data);
+    if (first !== null) {
+      const o = await getJSON(
+        "/api/orders?pair=" + encodeURIComponent(state.pair) + "&since=" + first,
+        abort.signal,
+      );
+      applyOrders(o.open, o.closed);
+      $("backfill").hidden = !o.backfilling;
+    }
+    chart.timeScale().scrollToRealTime();
+    setMessage(state.data.length ? "" : "No candles for this pair yet.");
+    openStream();
+  } catch (e) {
+    handleError(e);
+  }
+}
+
+function applyOrders(open, closed) {
+  if (open) {
+    state.open = open;
+    axisDots.setOrders(open);
+  }
+  for (const o of closed || []) {
+    state.closed.set(o.id, o);
+  }
+  renderMarkers();
+}
+
+async function catchUp() {
+  const newest = L.newestTime(state.data);
+  if (newest === null) {
+    return loadChart();
+  }
+  const abort = state.abort;
+  const q = "pair=" + encodeURIComponent(state.pair);
+  try {
+    const c = await getJSON(
+      "/api/candles?" + q + "&interval=" + state.interval + "&after=" + newest,
+      abort.signal,
+    );
+    for (const candle of c.candles) {
+      if (L.mergeCandle(state.data, candle)) {
+        series.update(candle);
+      }
+    }
+    const o = await getJSON("/api/orders?" + q + "&since=" + newest, abort.signal);
+    applyOrders(o.open, o.closed);
+  } catch (e) {
+    handleError(e);
+  }
+}
+
+async function loadOlder() {
+  const oldest = L.oldestTime(state.data);
+  if (oldest === null || state.loadingOlder) {
+    return;
+  }
+  state.loadingOlder = true;
+  const abort = state.abort;
+  const q = "pair=" + encodeURIComponent(state.pair);
+  try {
+    const c = await getJSON(
+      "/api/candles?" + q + "&interval=" + state.interval + "&before=" + oldest,
+      abort.signal,
+    );
+    const since = L.oldestTime(c.candles);
+    let closed = [];
+    if (since !== null) {
+      const o = await getJSON(
+        "/api/orders?" + q + "&since=" + since + "&until=" + oldest,
+        abort.signal,
+      );
+      closed = o.closed;
+    }
+    const before = state.data.length;
+    state.data = L.mergeOlder(c.candles, state.data);
+    state.moreBefore = c.more_before;
+    const added = state.data.length - before;
+    const range = chart.timeScale().getVisibleLogicalRange();
+    series.setData(state.data);
+    if (range && added) {
+      chart.timeScale().setVisibleLogicalRange({
+        from: range.from + added,
+        to: range.to + added,
+      });
+    }
+    applyOrders(null, closed);
+  } catch (e) {
+    handleError(e);
+  } finally {
+    state.loadingOlder = false;
+  }
+}
+
+function onRangeChange(range) {
+  if (range && range.from < 20 && state.moreBefore && !state.loadingOlder) {
+    loadOlder();
+  }
+}
+
+// live updates
+
+function openStream() {
+  closeStream();
+  const url =
+    "/api/stream?pair=" + encodeURIComponent(state.pair) + "&interval=" + state.interval;
+  const es = new EventSource(url);
+  state.stream = es;
+  es.onopen = () => {
+    state.streamOpen = true;
+    if (state.status) {
+      applyStatus(state.status);
+    }
+    if (state.needCatchUp) {
+      catchUp();
+    }
+    state.needCatchUp = true; // for the next time it opens
+  };
+  es.onerror = () => {
+    state.streamOpen = false;
+    if (state.status) {
+      applyStatus(state.status);
+    }
+    if (es.readyState === EventSource.CLOSED && state.stream === es) {
+      // the server refused the stream (e.g. 503): find out why
+      state.stream = null;
+      getJSON("/api/status")
+        .then((status) => {
+          if (status.ok) {
+            setTimeout(() => {
+              if (!state.stream && !document.hidden) {
+                openStream();
+              }
+            }, 5000);
+          } else {
+            showProblems(status.problems);
+          }
+        })
+        .catch(() => setTimeout(openStream, 5000));
+    }
+  };
+  es.addEventListener("candle", (e) => {
+    const candle = JSON.parse(e.data);
+    const action = L.mergeCandle(state.data, candle);
+    if (action) {
+      series.update(candle);
+    }
+    if (action === "append") {
+      renderMarkers(); // orders that closed in the new candle
+    }
+  });
+  es.addEventListener("orders", (e) => {
+    const d = JSON.parse(e.data);
+    applyOrders(d.open, d.closed);
+  });
+  es.addEventListener("status", (e) => applyStatus(JSON.parse(e.data)));
+}
+
+function closeStream() {
+  if (state.stream) {
+    state.stream.close();
+    state.stream = null;
+  }
+  state.streamOpen = false;
+  state.needCatchUp = false;
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (!state.pair || !$("problems").hidden) {
+    return;
+  }
+  if (document.hidden) {
+    // frees the server thread, and lets the server unsubscribe from Kraken
+    closeStream();
+  } else if (!state.stream) {
+    openStream();
+    state.needCatchUp = true;
+  }
+});
+
+// pair and interval
+
+function fillSelectors() {
+  const pairSel = $("pair");
+  pairSel.replaceChildren();
+  const groups = [
+    ["With orders", state.pairs.filter((p) => p.has_orders)],
+    ["All pairs", state.pairs.filter((p) => !p.has_orders)],
+  ];
+  for (const [label, pairs] of groups) {
+    if (!pairs.length) {
+      continue;
+    }
+    const group = document.createElement("optgroup");
+    group.label = label;
+    for (const p of pairs) {
+      const opt = document.createElement("option");
+      opt.value = p.altname;
+      opt.textContent = p.wsname;
+      group.appendChild(opt);
+    }
+    pairSel.appendChild(group);
+  }
+  pairSel.value = state.pair;
+
+  const intSel = $("interval");
+  intSel.replaceChildren();
+  for (const i of state.config.intervals) {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = L.INTERVAL_LABELS[i] || i + "m";
+    intSel.appendChild(opt);
+  }
+  intSel.value = String(state.interval);
+}
+
+function choose(pair, interval) {
+  state.pair = pair;
+  state.interval = interval;
+  state.pairInfo = state.pairs.find((p) => p.altname === pair) || null;
+  const url = new URL(location.href);
+  url.searchParams.set("pair", pair);
+  url.searchParams.set("interval", String(interval));
+  history.replaceState(null, "", url);
+  loadChart();
+}
+
+async function start() {
+  const [config, pairs] = await Promise.all([
+    getJSON("/api/config"),
+    getJSON("/api/pairs"),
+  ]);
+  state.config = config;
+  state.pairs = pairs;
+  const params = new URLSearchParams(location.search);
+  let pair = params.get("pair") || config.default_pair;
+  if (!pairs.some((p) => p.altname === pair)) {
+    pair = pairs.some((p) => p.altname === config.default_pair)
+      ? config.default_pair
+      : (pairs[0] || {}).altname;
+  }
+  let interval = Number(params.get("interval")) || config.default_interval;
+  if (!config.intervals.includes(interval)) {
+    interval = config.default_interval;
+  }
+  state.pair = pair;
+  state.interval = interval;
+  fillSelectors();
+  if (!pair) {
+    setMessage("No pairs available from Kraken yet.");
+    return;
+  }
+  choose(pair, interval);
+}
+
+async function init() {
+  for (const p of L.PERMISSIONS) {
+    const li = document.createElement("li");
+    li.textContent = p;
+    $("permission-list").appendChild(li);
+  }
+  $("recheck").addEventListener("click", recheck);
+  $("pair").addEventListener("change", (e) => choose(e.target.value, state.interval));
+  $("interval").addEventListener("change", (e) =>
+    choose(state.pair, Number(e.target.value)),
+  );
+  createChart();
+  try {
+    const status = await getJSON("/api/status");
+    state.status = status;
+    if (!status.ok) {
+      showProblems(status.problems);
+      return;
+    }
+    await start();
+  } catch (e) {
+    setMessage("Cannot reach the krakenui server: " + e.message);
+  }
+}
+
+init();

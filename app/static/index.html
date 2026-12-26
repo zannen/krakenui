@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Kraken UI</title>
+    <link rel="stylesheet" href="/app.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <label>Pair
+        <select id="pair" aria-label="Pair"></select>
+      </label>
+      <label>Interval
+        <select id="interval" aria-label="Interval"></select>
+      </label>
+      <span id="badge" class="badge offline">Offline</span>
+      <span id="backfill" class="note" hidden>loading order history&hellip;</span>
+      <span id="ratelimit" class="note" hidden>Kraken rate limit: showing stored data</span>
+      <span id="message" class="note"></span>
+      <a class="attribution" href="https://www.tradingview.com/" target="_blank"
+        rel="noopener noreferrer">Charts by TradingView Lightweight Charts&trade;</a>
+    </header>
+    <main>
+      <div id="chart" class="chart"></div>
+      <div id="tooltip" class="tooltip" hidden></div>
+      <section id="problems" class="problems" hidden>
+        <h1>Your Kraken API key can't be used</h1>
+        <ul id="problem-list"></ul>
+        <p>The key needs exactly these permissions, and no others:</p>
+        <ul id="permission-list"></ul>
+        <button id="recheck" type="button">Check again</button>
+        <p id="recheck-note" class="note"></p>
+      </section>
+    </main>
+    <script src="/vendor/lightweight-charts.standalone.production.js"></script>
+    <script src="/logic.js"></script>
+    <script src="/axis-dots.js"></script>
+    <script src="/app.js"></script>
+  </body>
+</html>

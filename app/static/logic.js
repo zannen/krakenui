@@ -142,6 +142,39 @@
     return lines;
   }
 
+  /**
+   * Lines from each open order's dot on the price axis back to the candle
+   * the order was created in, at the order's price. closeTime is null: the
+   * line starts at the axis. openTime is null when the order was created
+   * before the oldest loaded candle: the line runs to the chart's left
+   * edge.
+   */
+  function createLines(orders, candles, interval) {
+    const lines = [];
+    if (!candles.length) {
+      return lines;
+    }
+    const first = candles[0].time;
+    for (const o of orders) {
+      if (o.price === null || o.opentm === null || o.opentm === undefined) {
+        continue;
+      }
+      const start = candleTime(o.opentm, interval);
+      const openTime = start < first ? null : firstTimeFrom(candles, start);
+      if (start >= first && openTime === null) {
+        continue; // newer than the loaded candles
+      }
+      lines.push({
+        id: o.id,
+        price: o.price,
+        color: o.side === "buy" ? BUY_COLOR : SELL_COLOR,
+        closeTime: null,
+        openTime: openTime,
+      });
+    }
+    return lines;
+  }
+
   /** The dot (as drawn by OpenOrderAxisDots) within radius of x, y. */
   function hitTestDots(dots, x, y, radius) {
     const r = radius === undefined ? 6 : radius;
@@ -279,6 +312,7 @@
     badge,
     candleTime,
     closedMarkers,
+    createLines,
     openLines,
     hitTestDots,
     isWhitespace,

@@ -154,6 +154,30 @@ class PrivateFeed:  # pylint: disable=too-many-instance-attributes
                     self.open[order.id] = order
                     pairs.add(order.pair)
         self._publish(pairs, [])
+        if items:
+            threading.Thread(target=self.fill_open_times, daemon=True).start()
+
+    def fill_open_times(self) -> None:
+        """Set the snapshot's orders' creation times from REST OpenOrders
+        (one call per connection): the snapshot's timestamps may not be
+        when the orders were created."""
+        try:
+            recs = self.client.open_orders()
+        except (APIError, UnreachableError) as e:
+            log.warning("OpenOrders for creation times: %s", e)
+            return
+        pairs: set[str] = set()
+        with self.lock:
+            for txid, rec in recs.items():
+                merged = self.raw.get(txid)
+                if merged is None or rec.get("opentm") is None:
+                    continue  # finished since, or no time given
+                merged["_opentm_rest"] = float(rec["opentm"])
+                order = from_ws(merged, self.client.resolve)
+                if order is not None:
+                    self.open[txid] = order
+                    pairs.add(order.pair)
+        self._publish(pairs, [])
 
     def _update(self, items: list[dict]) -> None:
         closed: list[tuple[Order, dict]] = []

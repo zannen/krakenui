@@ -27,9 +27,11 @@ let chart = null;
 let series = null;
 let markers = null;
 let axisDots = null;
-let openLines = null;
+let openLines = null; // closed orders: back to when they were opened
+let createLines = null; // open orders: back to when they were created
 
 const SHOW_OPEN_TIME_KEY = "krakenui.showOpenTime";
+const SHOW_CREATE_TIME_KEY = "krakenui.showCreateTime";
 
 class HttpError extends Error {
   constructor(status, body) {
@@ -110,8 +112,10 @@ function createChart() {
     wickUpColor: "#4f9c93",
     wickDownColor: "#a85a61",
   });
-  openLines = new ClosedOrderOpenLines();
+  openLines = new OrderTimeLines();
   series.attachPrimitive(openLines);
+  createLines = new OrderTimeLines();
+  series.attachPrimitive(createLines);
   markers = LC.createSeriesMarkers(series, [], { zOrder: "aboveSeries" });
   axisDots = new OpenOrderAxisDots();
   series.attachPrimitive(axisDots);
@@ -130,23 +134,27 @@ function renderMarkers() {
   const closed = [...state.closed.values()];
   markers.setMarkers(L.closedMarkers(closed, state.data, state.interval));
   openLines.setLines(L.openLines(closed, state.data, state.interval));
+  createLines.setLines(L.createLines(state.open, state.data, state.interval));
 }
 
-function loadShowOpenTime() {
+/** A top-bar toggle that shows or hides lines, remembered in storage. */
+function setupToggle(id, key, lines) {
+  let on = false;
   try {
-    return localStorage.getItem(SHOW_OPEN_TIME_KEY) === "1";
+    on = localStorage.getItem(key) === "1";
   } catch {
-    return false; // storage unavailable: start with it off
+    // storage unavailable: start with it off
   }
-}
-
-function setShowOpenTime(show) {
-  openLines.setVisible(show);
-  try {
-    localStorage.setItem(SHOW_OPEN_TIME_KEY, show ? "1" : "0");
-  } catch {
-    // storage unavailable: the choice lasts until the page is reloaded
-  }
+  $(id).checked = on;
+  lines.setVisible(on);
+  $(id).addEventListener("change", (e) => {
+    lines.setVisible(e.target.checked);
+    try {
+      localStorage.setItem(key, e.target.checked ? "1" : "0");
+    } catch {
+      // storage unavailable: the choice lasts until the page is reloaded
+    }
+  });
 }
 
 function applyPriceFormat() {
@@ -578,12 +586,8 @@ async function init() {
     choose(state.pair, Number(e.target.value)),
   );
   createChart();
-  const showOpenTime = loadShowOpenTime();
-  $("show-open-time").checked = showOpenTime;
-  openLines.setVisible(showOpenTime);
-  $("show-open-time").addEventListener("change", (e) =>
-    setShowOpenTime(e.target.checked),
-  );
+  setupToggle("show-open-time", SHOW_OPEN_TIME_KEY, openLines);
+  setupToggle("show-create-time", SHOW_CREATE_TIME_KEY, createLines);
   try {
     const status = await getJSON("/api/status");
     state.status = status;

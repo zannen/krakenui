@@ -104,7 +104,10 @@ def from_rest(txid: str, rec: dict, resolve: Resolver) -> Order | None:
 def merge_ws(old: dict | None, event: dict) -> dict:
     """Fold an executions event into what is known of its order. Kraken
     sends only the changed fields in most events. The time the order was
-    first seen and the time it finished are kept as _opentm and _closetm."""
+    first seen and the time it finished are kept as _opentm and _closetm.
+    _opentm_rest, when set, is REST's opentm (Unix seconds), which is
+    used instead: a snapshot's timestamp may not be when the order was
+    created."""
     merged = dict(old or {})
     merged.update(event)
     if "_opentm" not in merged:
@@ -148,7 +151,11 @@ def from_ws(rec: dict, resolve: Resolver) -> Order | None:
         volume=_num(rec.get("order_qty")) or 0.0,
         vol_exec=_num(rec.get("cum_qty")) or 0.0,
         status=status,
-        opentm=parse_time(rec.get("_opentm")),
+        opentm=(
+            float(rec["_opentm_rest"])
+            if rec.get("_opentm_rest") is not None
+            else parse_time(rec.get("_opentm"))
+        ),
         closetm=parse_time(rec.get("_closetm")) if closed else None,
     )
 

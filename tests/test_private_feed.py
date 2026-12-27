@@ -20,6 +20,7 @@ def fixture_env(monkeypatch):
         {
             "AssetPairs": [fixture("rest_asset_pairs.json")],
             "GetWebSocketsToken": [ok({"token": "tok", "expires": 900})],
+            "OpenOrders": [ok({"open": {}})],
         }
     )
     store = Store(":memory:")
@@ -204,3 +205,49 @@ def test_catch_up_on_connect(env):
     assert method == "ClosedOrders"
     assert data["start"] == int(1766703600.5 - 300)
     assert len(store.closed_orders("XETHZUSD", 0)) == 1
+
+
+def test_snapshot_open_times_from_rest(env):
+    feed, runner, _, hub, _, kapi = env
+    kapi.replies["OpenOrders"] = [
+        ok(
+            {
+                "open": {
+                    "OSNAP1-AAAAA-BBBBB1": {"opentm": 1798100000.25},
+                    "OGONE0-AAAAA-BBBBB0": {"opentm": 1798000000.0},
+                }
+            }
+        )
+    ]
+    btc = hub.subscribe(BTC, 1)
+    feed.on_message(runner, fixture("ws_executions.json")["snapshot"])
+    [order] = feed.open_for(BTC)
+    assert order["opentm"] == 1798100000.25
+    events = drain(btc)
+    assert events[-1][1]["open"][0]["opentm"] == 1798100000.25
+    # later events keep the REST time
+    feed.on_message(
+        runner,
+        {
+            "channel": "executions",
+            "type": "update",
+            "data": [
+                {
+                    "order_id": "OSNAP1-AAAAA-BBBBB1",
+                    "exec_type": "amended",
+                    "limit_price": 49000.0,
+                    "timestamp": "2026-12-26T09:00:00Z",
+                }
+            ],
+        },
+    )
+    [order] = feed.open_for(BTC)
+    assert order["price"] == 49000.0 and order["opentm"] == 1798100000.25
+
+
+def test_snapshot_open_times_rest_failure_keeps_ws_time(env):
+    feed, runner, _, _, _, kapi = env
+    kapi.replies["OpenOrders"] = [err("EGeneral:Permission denied")]
+    feed.on_message(runner, fixture("ws_executions.json")["snapshot"])
+    [order] = feed.open_for(BTC)
+    assert order["opentm"] == pytest.approx(1798192800.123456)

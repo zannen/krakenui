@@ -24,7 +24,7 @@ export default [
       globals: {
         KrakenLogic: "readonly",
         OpenOrderAxisDots: "readonly",
-        ClosedOrderOpenLines: "readonly",
+        OrderTimeLines: "readonly",
       },
     },
   },

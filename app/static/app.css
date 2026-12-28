@@ -93,8 +93,15 @@ button:hover {
   font-size: 12px;
 }
 
-.attribution {
+.last-message {
   margin-left: auto;
+}
+
+.last-message.stale {
+  color: var(--warn);
+}
+
+.attribution {
   color: var(--muted);
   font-size: 11px;
 }

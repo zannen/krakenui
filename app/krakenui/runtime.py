@@ -237,10 +237,13 @@ class App:  # pylint: disable=too-many-instance-attributes
             if forming and (not candles or forming[0] > candles[-1]["time"]):
                 if after is None or forming[0] >= after:
                     candles.append(candle_json(forming))
+        # False when Kraken couldn't be asked (e.g. rate limited): the
+        # stored candles may have a gap, so the page asks again later
+        synced = error is None
         if not candles:
             if error is not None:
                 raise error
-            return {"candles": [], "more_before": False}
+            return {"candles": [], "more_before": False, "synced": synced}
         older = self.store.candle_time_near(
             pair, interval, candles[0]["time"], older=True
         )
@@ -261,7 +264,11 @@ class App:  # pylint: disable=too-many-instance-attributes
             out = out[1:]
         if newer is not None:
             out = out[:-1]
-        return {"candles": out, "more_before": older is not None}
+        return {
+            "candles": out,
+            "more_before": older is not None,
+            "synced": synced,
+        }
 
     def orders(
         self, pair: str, since: float, until: float | None = None

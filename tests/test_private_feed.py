@@ -251,3 +251,46 @@ def test_snapshot_open_times_rest_failure_keeps_ws_time(env):
     feed.on_message(runner, fixture("ws_executions.json")["snapshot"])
     [order] = feed.open_for(BTC)
     assert order["opentm"] == pytest.approx(1798192800.123456)
+
+
+def test_catch_up_retries_until_done(env):
+    feed, _, store, _, clock, kapi = env
+    closed = fixture("rest_closed_orders.json")
+    rec = closed["result"]["closed"][FILLED]
+    store.upsert_orders(
+        [(from_rest(FILLED, rec, feed.client.resolve), rec)], "rest"
+    )
+    kapi.add(
+        "ClosedOrders",
+        err("EAPI:Rate limit exceeded"),
+        err("EService:Unavailable"),
+        closed,
+    )
+    waits = []
+
+    def wait(seconds):
+        waits.append(seconds)
+        clock.now += seconds
+        return False
+
+    feed.wait = wait
+    feed.catch_up()
+    assert waits == [5.0, 30]
+    assert len(store.closed_orders("XETHZUSD", 0)) == 1
+
+
+def test_catch_up_stops_when_superseded(env):
+    feed, _, store, _, _, kapi = env
+    rec = fixture("rest_closed_orders.json")["result"]["closed"][FILLED]
+    store.upsert_orders(
+        [(from_rest(FILLED, rec, feed.client.resolve), rec)], "rest"
+    )
+    kapi.add("ClosedOrders", err("EService:Unavailable"))
+
+    def wait(_):
+        feed.catch_up_generation += 1  # a newer connection started
+        return False
+
+    feed.wait = wait
+    feed.catch_up()
+    assert kapi.methods().count("ClosedOrders") == 1

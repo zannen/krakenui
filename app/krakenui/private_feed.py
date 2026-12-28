@@ -5,7 +5,7 @@ import threading
 import time
 from typing import Callable
 
-from .errors import APIError, UnreachableError
+from .errors import APIError, RateLimitedError, UnreachableError
 from .hub import Hub
 from .keycheck import problem_for
 from .kraken import KrakenClient
@@ -28,6 +28,7 @@ URL = "wss://ws-auth.kraken.com/v2"
 BATCH_DELAY = 5
 BATCH_MAX = 50
 CATCH_UP_OVERLAP = 300
+CATCH_UP_RETRY_SECONDS = 30
 KEY_PROBLEMS = ("missing_websocket_permission", "invalid_key")
 
 
@@ -72,11 +73,16 @@ class PrivateFeed:  # pylint: disable=too-many-instance-attributes
         self.runner = runner or WSRunner(
             "private", URL, self, on_status, on_fatal
         )
+        self.stopped = threading.Event()
+        self.wait: Callable[[float], bool] = self.stopped.wait
+        self.catch_up_generation = 0
 
     def start(self) -> None:
+        self.stopped.clear()
         self.runner.start()
 
     def stop(self) -> None:
+        self.stopped.set()
         self.runner.stop()
 
     # open orders
@@ -122,6 +128,8 @@ class PrivateFeed:  # pylint: disable=too-many-instance-attributes
                 },
             }
         )
+        with self.lock:
+            self.catch_up_generation += 1
         threading.Thread(target=self.catch_up, daemon=True).start()
 
     def on_message(self, runner: WSRunner, msg: dict) -> None:
@@ -251,23 +259,38 @@ class PrivateFeed:  # pylint: disable=too-many-instance-attributes
     def catch_up(self) -> None:
         """Closed orders that finished while the feed was down (or the app
         wasn't running), from the newest stored closetm minus 5 minutes.
-        With nothing stored, the backfill fetches everything."""
+        With nothing stored, the backfill fetches everything. Retries
+        (e.g. when rate limited) until done, the feed stops, or a newer
+        connection starts its own catch-up."""
+        with self.lock:
+            generation = self.catch_up_generation
         newest = self.store.newest_closetm()
         if newest is None:
             return
         found: list[Order] = []
         ofs = 0
-        try:
-            while True:
+        while True:
+            try:
                 orders, n, count = fetch_closed(
                     self.client, self.store, newest - CATCH_UP_OVERLAP, ofs
                 )
-                found += orders
-                ofs += n
-                if n == 0 or ofs >= count:
-                    break
-        except (APIError, UnreachableError) as e:
-            log.warning("closed orders catch-up: %s", e)
+            except (APIError, UnreachableError) as e:
+                log.warning("closed orders catch-up: %s; retrying", e)
+                delay = (
+                    e.retry_in
+                    if isinstance(e, RateLimitedError)
+                    else CATCH_UP_RETRY_SECONDS
+                )
+                if self.wait(delay):
+                    return  # stopped
+                with self.lock:
+                    if generation != self.catch_up_generation:
+                        return  # superseded by a newer connection's
+                continue
+            found += orders
+            ofs += n
+            if n == 0 or ofs >= count:
+                break
         if found:
             log.info("caught up %d closed orders", len(found))
         self._publish({o.pair for o in found}, found)

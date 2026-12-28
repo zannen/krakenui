@@ -257,6 +257,30 @@ def test_stream(env):
     conn.close()
 
 
+def test_stream_pings_when_idle(env, monkeypatch):
+    monkeypatch.setattr("krakenui.server.PING_SECONDS", 0.1)
+    conn = http.client.HTTPConnection("127.0.0.1", env.port, timeout=5)
+    conn.request(
+        "GET",
+        "/api/stream?pair=XBTUSD&interval=1",
+        headers={"Host": f"127.0.0.1:{env.port}"},
+    )
+    resp = conn.getresponse()
+    events = read_events(resp, 3)
+    assert events[2] == ("ping", {})
+    conn.close()
+
+
+def test_candles_say_whether_synced(env):
+    body = env.get("/api/candles?pair=XBTUSD&interval=1").json()
+    assert body["synced"] is True
+    env.kapi.replies["OHLC"] = [err("EAPI:Rate limit exceeded")]
+    env.app.client.cache.clear()
+    body = env.get("/api/candles?pair=XBTUSD&interval=1").json()
+    # stored candles are still served, marked as possibly incomplete
+    assert body["synced"] is False and len(body["candles"]) == 3
+
+
 def test_key_problem_503(bad_env):
     for path in (
         "/api/candles?pair=XBTUSD&interval=1",

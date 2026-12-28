@@ -21,6 +21,12 @@ const state = {
   loadingOlder: false,
   axisHover: null,
   markerHover: null,
+  // the newest candle time up to which the data is known to be complete
+  syncedTo: null,
+  catchUp: { gen: 0, running: false, again: false, attempt: 0, timer: null },
+  lastMessageAt: null, // Date.now() of the last stream event
+  lastTick: null, // Date.now() of the last watchdog tick
+  load: { attempt: 0, timer: null }, // retrying a chart load that failed
 };
 
 let chart = null;
@@ -299,6 +305,8 @@ function handleError(e) {
 }
 
 async function loadChart() {
+  clearTimeout(state.load.timer);
+  state.load.timer = null;
   closeStream();
   if (state.abort) {
     state.abort.abort();
@@ -308,6 +316,7 @@ async function loadChart() {
   state.closed = new Map();
   state.open = [];
   state.data = [];
+  resetCatchUp();
   hideTooltip();
   setMessage("Loading…");
   applyPriceFormat();
@@ -316,6 +325,7 @@ async function loadChart() {
     const c = await getJSON("/api/candles?" + q, abort.signal);
     state.data = c.candles;
     state.moreBefore = c.more_before;
+    state.syncedTo = L.newestTime(state.data);
     series.setData(state.data);
     updateTitle();
     markers.setMarkers([]);
@@ -332,8 +342,32 @@ async function loadChart() {
     chart.timeScale().scrollToRealTime();
     setMessage(state.data.length ? "" : "No candles for this pair yet.");
     openStream();
+    state.load.attempt = 0;
+    if (!c.synced) {
+      retryCatchUp(); // Kraken couldn't be asked: the newest may be missing
+    }
   } catch (e) {
-    handleError(e);
+    if (e.name === "AbortError" || abort !== state.abort) {
+      return;
+    }
+    if (e instanceof HttpError && e.status === 503) {
+      handleError(e);
+      return;
+    }
+    // e.g. Kraken is rate limiting us and nothing is stored yet: try again
+    const delay = L.retryDelay(state.load.attempt++);
+    const why =
+      e instanceof HttpError
+        ? "Kraken is busy or can't be reached"
+        : "the krakenui server can't be reached";
+    setMessage(
+      "Cannot load the chart yet (" +
+        why +
+        "): trying again in " +
+        Math.round(delay / 1000) +
+        "s\u2026",
+    );
+    state.load.timer = setTimeout(loadChart, delay);
   }
 }
 
@@ -348,28 +382,122 @@ function applyOrders(open, closed) {
   renderMarkers();
 }
 
-async function catchUp() {
-  const newest = L.newestTime(state.data);
-  if (newest === null) {
-    return loadChart();
+// Catching up: fetch everything from the newest candle known to be
+// complete, and the orders since then. One at a time; a request while one
+// runs makes it run again afterwards. When Kraken can't be asked (e.g. it
+// is rate limiting us), retry with back-off until it works.
+
+function resetCatchUp() {
+  const cu = state.catchUp;
+  clearTimeout(cu.timer);
+  state.catchUp = { gen: cu.gen + 1, running: false, again: false, attempt: 0, timer: null };
+  state.syncedTo = null;
+}
+
+function retryCatchUp() {
+  const cu = state.catchUp;
+  clearTimeout(cu.timer);
+  const delay = L.retryDelay(cu.attempt++);
+  setMessage(
+    "Filling in missing candles: Kraken is busy, trying again in " +
+      Math.round(delay / 1000) +
+      "s\u2026",
+  );
+  cu.timer = setTimeout(() => {
+    cu.timer = null;
+    catchUp();
+  }, delay);
+}
+
+/** Catch up now, unless a retry is already waiting out a back-off. */
+function requestCatchUp() {
+  if (state.catchUp.timer === null) {
+    catchUp();
   }
+}
+
+function keepView(update) {
+  const timeScale = chart.timeScale();
+  const atRealTime = timeScale.scrollPosition() < 1;
+  const range = timeScale.getVisibleLogicalRange();
+  update();
+  if (atRealTime) {
+    timeScale.scrollToRealTime();
+  } else if (range) {
+    timeScale.setVisibleLogicalRange(range);
+  }
+}
+
+async function catchUp() {
+  const cu = state.catchUp;
+  if (cu.running) {
+    cu.again = true;
+    return;
+  }
+  clearTimeout(cu.timer);
+  cu.timer = null;
+  const from = state.syncedTo === null ? L.newestTime(state.data) : state.syncedTo;
+  if (from === null) {
+    loadChart();
+    return;
+  }
+  cu.running = true;
+  const gen = cu.gen;
   const abort = state.abort;
   const q = "pair=" + encodeURIComponent(state.pair);
+  let ok = false;
   try {
     const c = await getJSON(
-      "/api/candles?" + q + "&interval=" + state.interval + "&after=" + newest,
+      "/api/candles?" + q + "&interval=" + state.interval + "&after=" + from,
       abort.signal,
     );
-    for (const candle of c.candles) {
-      if (L.mergeCandle(state.data, candle)) {
-        series.update(candle);
-        updateTitle();
+    if (gen !== state.catchUp.gen) {
+      return;
+    }
+    keepView(() => {
+      state.data = L.mergeNewer(state.data, c.candles);
+      series.setData(state.data);
+    });
+    updateTitle();
+    const since = from - state.interval * 60;
+    const o = await getJSON("/api/orders?" + q + "&since=" + since, abort.signal);
+    if (gen !== state.catchUp.gen) {
+      return;
+    }
+    applyOrders(o.open, o.closed);
+    if (c.synced) {
+      const newest = L.newestTime(c.candles);
+      if (newest !== null) {
+        state.syncedTo = Math.max(from, newest);
+      }
+      ok = true;
+    }
+  } catch (e) {
+    if (e.name === "AbortError" || gen !== state.catchUp.gen) {
+      return;
+    }
+    if (e instanceof HttpError && e.status === 503) {
+      handleError(e);
+      return;
+    }
+    // Kraken failed with nothing stored (502), or our server is down
+  } finally {
+    if (gen === state.catchUp.gen) {
+      cu.running = false;
+      if (ok) {
+        cu.attempt = 0;
+        setMessage("");
+      }
+      const again = cu.again;
+      cu.again = false;
+      if (!ok) {
+        if ($("problems").hidden) {
+          retryCatchUp(); // this covers any request made meanwhile
+        }
+      } else if (again) {
+        catchUp();
       }
     }
-    const o = await getJSON("/api/orders?" + q + "&since=" + newest, abort.signal);
-    applyOrders(o.open, o.closed);
-  } catch (e) {
-    handleError(e);
   }
 }
 
@@ -431,11 +559,12 @@ function openStream() {
   state.stream = es;
   es.onopen = () => {
     state.streamOpen = true;
+    state.lastMessageAt = Date.now();
     if (state.status) {
       applyStatus(state.status);
     }
     if (state.needCatchUp) {
-      catchUp();
+      requestCatchUp();
     }
     state.needCatchUp = true; // for the next time it opens
   };
@@ -462,8 +591,13 @@ function openStream() {
         .catch(() => setTimeout(openStream, 5000));
     }
   };
-  es.addEventListener("candle", (e) => {
-    const candle = JSON.parse(e.data);
+  const on = (event, handler) =>
+    es.addEventListener(event, (e) => {
+      gotMessage();
+      handler(JSON.parse(e.data));
+    });
+  on("candle", (candle) => {
+    const jump = L.isJump(state.syncedTo, candle.time, state.interval);
     const action = L.mergeCandle(state.data, candle);
     if (action) {
       series.update(candle);
@@ -472,12 +606,56 @@ function openStream() {
     if (action === "append") {
       renderMarkers(); // orders that closed in the new candle
     }
+    if (jump) {
+      requestCatchUp(); // candles are missing between the last one and this
+    } else if (action && state.syncedTo !== null) {
+      state.syncedTo = Math.max(state.syncedTo, candle.time);
+    }
   });
-  es.addEventListener("orders", (e) => {
-    const d = JSON.parse(e.data);
-    applyOrders(d.open, d.closed);
-  });
-  es.addEventListener("status", (e) => applyStatus(JSON.parse(e.data)));
+  on("orders", (d) => applyOrders(d.open, d.closed));
+  on("status", applyStatus);
+  on("ping", () => {});
+}
+
+function gotMessage() {
+  const now = Date.now();
+  if (state.lastMessageAt !== null && now - state.lastMessageAt > 45000) {
+    requestCatchUp(); // the stream was silent for a while: something was missed
+  }
+  state.lastMessageAt = now;
+  showLastMessage(now);
+}
+
+function reopenStream() {
+  openStream();
+  state.needCatchUp = true; // catch up once it's open
+  state.lastMessageAt = Date.now(); // give it time to open
+}
+
+function showLastMessage(now) {
+  const el = $("last-message");
+  if (!state.stream || state.lastMessageAt === null) {
+    el.textContent = "";
+    return;
+  }
+  const quiet = now - state.lastMessageAt;
+  el.textContent = "last message " + L.ago(quiet);
+  el.classList.toggle("stale", quiet > 30000);
+}
+
+// Every second: update the "last message" note, and reopen the stream if
+// it has gone quiet or the PC has just woken from sleep.
+function tick() {
+  const now = Date.now();
+  if (
+    state.stream &&
+    state.lastMessageAt !== null &&
+    L.streamStale(now, state.lastTick, state.lastMessageAt)
+  ) {
+    reopenStream();
+  }
+  state.lastTick = now;
+  showLastMessage(now);
 }
 
 function closeStream() {
@@ -487,6 +665,7 @@ function closeStream() {
   }
   state.streamOpen = false;
   state.needCatchUp = false;
+  state.lastMessageAt = null;
 }
 
 // The stream stays open on hidden tabs, so the title keeps showing the
@@ -543,6 +722,7 @@ function choose(pair, interval) {
   url.searchParams.set("pair", pair);
   url.searchParams.set("interval", String(interval));
   history.replaceState(null, "", url);
+  state.load.attempt = 0;
   state.data = [];
   updateTitle();
   loadChart();
@@ -588,6 +768,7 @@ async function init() {
     choose(state.pair, Number(e.target.value)),
   );
   createChart();
+  setInterval(tick, 1000);
   setupToggle("show-open-time", SHOW_OPEN_TIME_KEY, openLines);
   setupToggle("show-create-time", SHOW_CREATE_TIME_KEY, createLines);
   try {

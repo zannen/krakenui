@@ -16,7 +16,7 @@ from .runtime import App
 
 log = logging.getLogger("krakenui.server")
 
-KEEPALIVE_SECONDS = 15
+PING_SECONDS = 15
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
@@ -209,10 +209,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             )
             while not client.dropped and not self.app.stopping.is_set():
                 try:
-                    self._event(*client.queue.get(timeout=KEEPALIVE_SECONDS))
+                    self._event(*client.queue.get(timeout=PING_SECONDS))
                 except queue.Empty:
-                    self.wfile.write(b": keepalive\n\n")
-                    self.wfile.flush()
+                    # a real event, so the page's watchdog sees it
+                    self._event("ping", {})
             self.close_connection = True
         except OSError:
             pass  # the browser went away

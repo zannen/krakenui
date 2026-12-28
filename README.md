@@ -66,6 +66,11 @@ make run CONFIG=/path/to/config.toml
 Then open <http://127.0.0.1:8150/>. The pair and interval are kept in the
 URL, so a bookmark brings back the same chart.
 
+After the PC wakes from sleep (or the browser pauses the page), the page
+notices the gap and fills in the missing candles and orders by itself. If
+Kraken is rate limiting, it keeps the stored data and tries again with
+back-off. The top bar shows how long ago the last live message arrived.
+
 On the first run, the server fetches your whole closed-order history in the
 background, slowly enough to stay within Kraken's rate limit. The page shows
 "loading order history…" until it's done.

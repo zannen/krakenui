@@ -317,6 +317,7 @@ async function loadChart() {
     state.data = c.candles;
     state.moreBefore = c.more_before;
     series.setData(state.data);
+    updateTitle();
     markers.setMarkers([]);
     axisDots.setOrders([]);
     const first = L.oldestTime(state.data);
@@ -362,6 +363,7 @@ async function catchUp() {
     for (const candle of c.candles) {
       if (L.mergeCandle(state.data, candle)) {
         series.update(candle);
+        updateTitle();
       }
     }
     const o = await getJSON("/api/orders?" + q + "&since=" + newest, abort.signal);
@@ -449,7 +451,7 @@ function openStream() {
         .then((status) => {
           if (status.ok) {
             setTimeout(() => {
-              if (!state.stream && !document.hidden) {
+              if (!state.stream) {
                 openStream();
               }
             }, 5000);
@@ -465,6 +467,7 @@ function openStream() {
     const action = L.mergeCandle(state.data, candle);
     if (action) {
       series.update(candle);
+      updateTitle();
     }
     if (action === "append") {
       renderMarkers(); // orders that closed in the new candle
@@ -486,18 +489,15 @@ function closeStream() {
   state.needCatchUp = false;
 }
 
-document.addEventListener("visibilitychange", () => {
-  if (!state.pair || !$("problems").hidden) {
-    return;
-  }
-  if (document.hidden) {
-    // frees the server thread, and lets the server unsubscribe from Kraken
-    closeStream();
-  } else if (!state.stream) {
-    openStream();
-    state.needCatchUp = true;
-  }
-});
+// The stream stays open on hidden tabs, so the title keeps showing the
+// latest price.
+
+function updateTitle() {
+  const info = state.pairInfo;
+  const market = info ? info.symbol || info.wsname : state.pair;
+  const decimals = info ? info.pair_decimals : 2;
+  document.title = L.pageTitle(market, L.latestPrice(state.data), decimals);
+}
 
 // pair and interval
 
@@ -543,6 +543,8 @@ function choose(pair, interval) {
   url.searchParams.set("pair", pair);
   url.searchParams.set("interval", String(interval));
   history.replaceState(null, "", url);
+  state.data = [];
+  updateTitle();
   loadChart();
 }
 

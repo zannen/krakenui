@@ -47,6 +47,7 @@ class PairInfo:  # pylint: disable=too-many-instance-attributes
         return {
             "altname": self.altname,
             "wsname": self.wsname,
+            "symbol": self.ws_symbol,
             "base": self.base,
             "quote": self.quote,
             "pair_decimals": self.pair_decimals,

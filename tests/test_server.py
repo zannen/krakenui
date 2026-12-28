@@ -146,6 +146,7 @@ def test_pairs_with_orders_first(env):
     assert names[:2] == ["ETHUSD", "XBTUSD"]  # both have open orders
     assert pairs[0]["has_orders"] and not pairs[-1]["has_orders"]
     assert pairs[0]["pair_decimals"] == 2
+    assert pairs[1]["symbol"] == "BTC/USD"
 
 
 def test_candles_include_forming(env):

@@ -265,3 +265,16 @@ test("createLines clips, skips and handles gaps", () => {
   );
   assert.deepEqual(L.createLines([order({})], [], 1), []);
 });
+
+test("pageTitle shows market and latest price", () => {
+  assert.equal(L.pageTitle("BTC/GBP", 12345.67, 2), "BTC/GBP 12,345.67 - KrakenUI");
+  assert.equal(L.pageTitle("BTC/USD", 64000, 1), "BTC/USD 64,000.0 - KrakenUI");
+  assert.equal(L.pageTitle("DOGE/USD", 0.1234567, 7), "DOGE/USD 0.1234567 - KrakenUI");
+  assert.equal(L.pageTitle("BTC/GBP", null, 2), "BTC/GBP - KrakenUI");
+  assert.equal(L.pageTitle(null, null, 2), "KrakenUI");
+});
+
+test("latestPrice is the newest real candle's close", () => {
+  assert.equal(L.latestPrice([{ time: 1, open: 1, close: 5 }, { time: 2 }]), 5);
+  assert.equal(L.latestPrice([]), null);
+});

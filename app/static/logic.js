@@ -258,6 +258,34 @@
     return Number(n).toFixed(decimals);
   }
 
+  /**
+   * The page title: market and latest price, e.g.
+   * "BTC/GBP 12,345.67 - KrakenUI". Without a price, just the market.
+   */
+  function pageTitle(market, price, decimals) {
+    if (!market) {
+      return "KrakenUI";
+    }
+    if (price === null || price === undefined) {
+      return market + " - KrakenUI";
+    }
+    const text = Number(price).toLocaleString("en-US", {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    return market + " " + text + " - KrakenUI";
+  }
+
+  /** The close of the newest real candle, or null. */
+  function latestPrice(data) {
+    for (let i = data.length - 1; i >= 0; i--) {
+      if (!isWhitespace(data[i])) {
+        return data[i].close;
+      }
+    }
+    return null;
+  }
+
   /** The tooltip's lines for an order: [{text, small}]. */
   function tooltipLines(order, pairDecimals, lotDecimals) {
     const type = order.ordertype.replace(/-/g, " ");
@@ -321,6 +349,8 @@
     mergeOlder,
     newestTime,
     oldestTime,
+    latestPrice,
+    pageTitle,
     problemText,
     tooltipLines,
   };

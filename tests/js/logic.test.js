@@ -278,3 +278,48 @@ test("latestPrice is the newest real candle's close", () => {
   assert.equal(L.latestPrice([{ time: 1, open: 1, close: 5 }, { time: 2 }]), 5);
   assert.equal(L.latestPrice([]), null);
 });
+
+test("mergeNewer keeps live candles newer than the catch-up", () => {
+  const data = [{ time: 0 }, { time: 60 }, { time: 600, close: 9 }];
+  const merged = L.mergeNewer(data, [{ time: 60 }, { time: 120 }, { time: 180 }]);
+  assert.deepEqual(
+    merged.map((c) => c.time),
+    [0, 60, 120, 180, 600],
+  );
+  assert.equal(merged[4].close, 9);
+});
+
+test("isJump spots missing candles", () => {
+  assert.equal(L.isJump(T0, T0 + 60, 1), false);
+  assert.equal(L.isJump(T0, T0, 1), false);
+  assert.equal(L.isJump(T0, T0 + 120, 1), true);
+  assert.equal(L.isJump(T0, T0 + 3600, 60), false);
+  assert.equal(L.isJump(null, T0, 1), false);
+});
+
+test("retryDelay doubles to 2 minutes", () => {
+  assert.deepEqual(
+    [0, 1, 2, 3, 4, 5, 9].map(L.retryDelay),
+    [5000, 10000, 20000, 40000, 80000, 120000, 120000],
+  );
+});
+
+test("ago", () => {
+  assert.equal(L.ago(200), "just now");
+  assert.equal(L.ago(12500), "12s ago");
+  assert.equal(L.ago(185000), "3m 5s ago");
+  assert.equal(L.ago(7440000), "2h 4m ago");
+  assert.equal(L.ago(-5), "just now");
+});
+
+test("streamStale after silence or sleep", () => {
+  const now = 1e9;
+  // silent for over 45s
+  assert.equal(L.streamStale(now, now - 1000, now - 46000), true);
+  // timer slept 10 minutes, nothing since: the PC was asleep
+  assert.equal(L.streamStale(now, now - 600000, now - 600000), true);
+  // hidden tab: timer ran a minute late, but pings kept arriving
+  assert.equal(L.streamStale(now, now - 60000, now - 10000), false);
+  // all well
+  assert.equal(L.streamStale(now, now - 1000, now - 5000), false);
+});

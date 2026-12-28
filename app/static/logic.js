@@ -214,13 +214,61 @@
     return older.filter((c) => c.time < first).concat(data);
   }
 
-  /** Newer candles (from a catch-up) replace data from their first time. */
+  /**
+   * Newer candles (from a catch-up) replace data from their first time to
+   * their last. Anything in data after that (e.g. a live candle that came
+   * in while the catch-up was being fetched) is kept.
+   */
   function mergeNewer(data, newer) {
     if (!newer.length) {
       return data;
     }
     const from = newer[0].time;
-    return data.filter((c) => c.time < from).concat(newer);
+    const to = newer[newer.length - 1].time;
+    return data
+      .filter((c) => c.time < from)
+      .concat(newer, data.filter((c) => c.time > to));
+  }
+
+  /**
+   * A live candle more than one interval after the newest candle known to
+   * be complete up to it: candles in between are missing.
+   */
+  function isJump(syncedTo, time, interval) {
+    return syncedTo !== null && time > syncedTo + interval * 60;
+  }
+
+  /** Delay before the nth retry (0-based): 5s doubling to 2 minutes. */
+  function retryDelay(attempt) {
+    return Math.min(120000, 5000 * Math.pow(2, attempt));
+  }
+
+  /** How long ago, e.g. "just now", "12s ago", "3m 5s ago", "2h 4m ago". */
+  function ago(ms) {
+    const s = Math.max(0, Math.floor(ms / 1000));
+    if (s < 1) {
+      return "just now";
+    }
+    if (s < 60) {
+      return s + "s ago";
+    }
+    if (s < 3600) {
+      return Math.floor(s / 60) + "m " + (s % 60) + "s ago";
+    }
+    return Math.floor(s / 3600) + "h " + Math.floor((s % 3600) / 60) + "m ago";
+  }
+
+  /**
+   * Whether the stream should be reopened: nothing received for 45s, or
+   * the page's timer has just woken after more than 20s (the PC slept or
+   * the browser paused the page) with nothing received for 20s. Hidden
+   * tabs' timers can run only once a minute, but the server's pings still
+   * arrive every 15s, so they don't count as asleep.
+   */
+  function streamStale(now, lastTick, lastMessage) {
+    const quiet = now - lastMessage;
+    const slept = lastTick !== null && now - lastTick > 20000;
+    return quiet > 45000 || (slept && quiet > 20000);
   }
 
   function newestTime(data) {
@@ -346,6 +394,10 @@
     isWhitespace,
     mergeCandle,
     mergeNewer,
+    isJump,
+    retryDelay,
+    ago,
+    streamStale,
     mergeOlder,
     newestTime,
     oldestTime,
